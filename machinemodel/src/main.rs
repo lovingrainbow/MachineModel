@@ -7,8 +7,12 @@ use clap::{Parser, Subcommand};
 
 mod check;
 mod check_types;
+mod diff_vars;
 mod dump;
 mod export_st;
+mod intake_cmd;
+mod scaffold_st;
+mod sim_check;
 mod write_report;
 
 /// 設計期檢查命令列工具。
@@ -35,6 +39,14 @@ enum Command {
     WriteReport(write_report::Args),
     /// 依規格 §7 降階並匯出 ST。
     ExportSt(export_st::Args),
+    /// 檢查模擬行為與情境檔。
+    SimCheck(sim_check::Args),
+    /// 由類型檔產生空本體的 `.st` 骨架。
+    ScaffoldSt(scaffold_st::Args),
+    /// 比對 PLC 全域變數匯出檔與機台模型。
+    DiffVars(diff_vars::Args),
+    /// 需求與裝置清單的檢查與起草。
+    Intake(intake_cmd::Args),
 }
 
 fn main() {
@@ -49,5 +61,9 @@ fn run() -> i32 {
         Command::CheckTypes(args) => check_types::run(&args),
         Command::WriteReport(args) => write_report::run(&args),
         Command::ExportSt(args) => export_st::run(&args),
+        Command::SimCheck(args) => sim_check::run(&args),
+        Command::ScaffoldSt(args) => scaffold_st::run(&args),
+        Command::DiffVars(args) => diff_vars::run(&args),
+        Command::Intake(args) => intake_cmd::run(&args),
     }
 }

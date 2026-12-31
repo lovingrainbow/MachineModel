@@ -12,6 +12,9 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { workspace = true }
+encoding_rs = "0.8"
+intake = { path = "../intake" }
+io-sim = { path = "../io-sim" }
 machine-model = { path = "../machine-model", features = ["schema"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

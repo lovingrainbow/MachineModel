@@ -1,0 +1,16 @@
+[package]
+name = "intake"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "需求表、安全需求與裝置清單的格式與檢查（藍圖 P7）"
+
+[dependencies]
+machine-model = { path = "../machine-model" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml_ng = { workspace = true }
+
+[lints]
+workspace = true

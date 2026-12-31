@@ -8,7 +8,7 @@ description = "由 machine.yaml v2 與 Unit 類型檔產生 ST 程式（規格 �
 
 [dependencies]
 machine-model = { path = "../machine-model" }
-# tag 與 machine-model 一致；尚未打含 `openplc_tcp` 的新 tag 前，由 workspace 的 patch 接手
+# tag 與 machine-model 一致
 plc-common = { git = "https://github.com/lovingrainbow/plc-common", tag = "v0.2.0" }
 serde_yaml_ng = { workspace = true }
 

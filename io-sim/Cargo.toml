@@ -1,0 +1,15 @@
+[package]
+name = "io-sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "裝置模擬行為、I/O 模擬器與情境執行器（藍圖 P5）"
+
+[dependencies]
+machine-model = { path = "../machine-model" }
+serde = { workspace = true }
+serde_yaml_ng = { workspace = true }
+
+[lints]
+workspace = true
