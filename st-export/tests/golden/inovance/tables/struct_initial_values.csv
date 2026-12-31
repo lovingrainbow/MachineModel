@@ -1,0 +1,4 @@
+﻿# 未經實機驗證。供人工對照輸入，不是 AutoShop 匯入格式。
+變數名稱,成員名稱,初始值
+ctl_cyl1,par_ext_time,3000
+ctl_cyl1,par_ret_time,3000

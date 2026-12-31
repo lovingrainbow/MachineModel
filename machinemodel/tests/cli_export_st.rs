@@ -187,3 +187,47 @@ fn openplc_editor_rejects_a_bound_string() {
     assert!(stderr.contains("字串"), "{stderr}");
     assert!(!out.exists());
 }
+
+const INOVANCE: &[&str] = &["--target", "inovance"];
+
+/// 夾具機台（`st-export` 測試共用），直接讀原資料夾。
+const CYL: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../st-export/tests/fixtures/cyl_station/machine.yaml"
+);
+
+#[test]
+fn inovance_writes_bodies_and_tables_and_prints_warnings() {
+    let out = std::env::temp_dir().join(format!("machinemodel-inovance-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let output = Command::new(env!("CARGO_BIN_EXE_machinemodel"))
+        .args(["export-st", CYL, "--target", "inovance", "--out"])
+        .arg(&out)
+        .output()
+        .expect("無法執行 machinemodel");
+    let stderr = assert_exit(&output, 0);
+    assert!(stderr.contains("INT_TO_TIME"), "{stderr}");
+    for file in [
+        "README.md",
+        "main.st",
+        "fb/fx_cylinder.body.st",
+        "tables/global_variables.csv",
+        "tables/fb_interfaces.csv",
+        "對照表.md",
+        "symbols.csv",
+    ] {
+        assert!(out.join(file).is_file(), "缺少 {file}");
+    }
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+#[test]
+fn inovance_missing_sidecar_exits_1_without_output() {
+    let dir = machine_dir("inovance-u20", &|name, text| {
+        (name != "clamp.st").then_some(text)
+    });
+    let (output, out) = export(&dir, INOVANCE);
+    let stderr = assert_exit(&output, 1);
+    assert!(stderr.contains("[U20]"), "{stderr}");
+    assert!(!out.exists());
+}

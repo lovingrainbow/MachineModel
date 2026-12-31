@@ -1,0 +1,25 @@
+﻿# 未經實機驗證。供人工對照輸入，不是 AutoShop 匯入格式。
+結構名稱,成員名稱,資料型別
+ST_fx_cylinder,at_ext,BOOL
+ST_fx_cylinder,at_ret,BOOL
+ST_fx_cylinder,cmd_ext,BOOL
+ST_fx_cylinder,cmd_reset,BOOL
+ST_fx_cylinder,cmd_ret,BOOL
+ST_fx_cylinder,ena_ext,BOOL
+ST_fx_cylinder,ena_ret,BOOL
+ST_fx_cylinder,error_ext,BOOL
+ST_fx_cylinder,error_ret,BOOL
+ST_fx_cylinder,man_ext,BOOL
+ST_fx_cylinder,man_ret,BOOL
+ST_fx_cylinder,par_ext_time,INT
+ST_fx_cylinder,par_ret_time,INT
+ST_fx_machine,at_running,BOOL
+ST_fx_machine,error_estop,BOOL
+ST_fx_machine,man_reset,BOOL
+ST_fx_station,at_running,BOOL
+ST_fx_station,cmd_reset,BOOL
+ST_fx_station,count_done,DINT
+ST_fx_station,ena_run,BOOL
+ST_fx_station,error_fault,BOOL
+ST_fx_station,man_start,BOOL
+ST_fx_station,man_stop,BOOL

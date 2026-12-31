@@ -10,7 +10,8 @@ pub struct Args {
     /// 機台設定檔（`machine.yaml` v2）。本地類型與旁檔讀自其旁邊的 `types/`。
     pub machine: PathBuf,
     /// 匯出目標。`openplc`（單一 ST 檔）與 `openplc-editor`（`OpenPLC` Editor 專案與
-    /// `openplc_tcp` 模型副本）都只是驗證目標，輸出未經實機驗證。
+    /// `openplc_tcp` 模型副本）只是驗證目標；`inovance` 是匯川 H5U／Easy 的備用路徑
+    /// （程式本體與供手動輸入的表格）。輸出都未經實機驗證。
     #[arg(long, value_enum)]
     pub target: Target,
     /// 輸出資料夾；必須不存在或是空的。
@@ -22,6 +23,7 @@ pub struct Args {
 pub enum Target {
     Openplc,
     OpenplcEditor,
+    Inovance,
 }
 
 /// 執行匯出：0 成功、1 模型或匯出規則錯誤、2 用法或 I/O 錯誤。
@@ -60,6 +62,13 @@ fn export(args: &Args) -> Result<(), i32> {
                 .files,
             local_types(&args.machine)?,
         ),
+        Target::Inovance => {
+            let out = st_export::inovance::export(&checked.resolved, &catalog).map_err(report)?;
+            for d in &out.warnings {
+                eprintln!("{d}");
+            }
+            (out.files, Vec::new())
+        }
     };
 
     let write_error = |path: &Path, e: std::io::Error| {

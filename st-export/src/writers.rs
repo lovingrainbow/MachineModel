@@ -171,7 +171,7 @@ pub(crate) fn csv_field(value: &str) -> String {
     }
 }
 
-fn symbols(plan: &ExportPlan) -> String {
+pub(crate) fn symbols(plan: &ExportPlan) -> String {
     let mut out = "Symbol,Type,Address,TagId\n".to_owned();
     for g in &plan.globals {
         let row = [&g.symbol, &g.ty, &g.address, &g.tag_id].map(|v| csv_field(v));
