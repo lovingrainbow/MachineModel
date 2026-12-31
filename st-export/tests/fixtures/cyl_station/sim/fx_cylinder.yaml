@@ -1,0 +1,14 @@
+# 草稿，待使用者確認：由 AI 依夾具類型起草的模擬行為，不代表任何實際氣缸。
+type: fx_cylinder
+type_version: 1
+initial:
+  lim_ret: true
+transitions:
+  - when: { valve_ext: true, valve_ret: false }
+    immediately: { lim_ret: false }
+    after_ms: 200
+    set: { lim_ext: true }
+  - when: { valve_ext: false, valve_ret: true }
+    immediately: { lim_ext: false }
+    after_ms: 200
+    set: { lim_ret: true }
