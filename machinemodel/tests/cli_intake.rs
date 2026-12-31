@@ -181,9 +181,9 @@ mod draft {
             ("garbage", "echo nonsense\n".to_owned(), 1, "PARSE"),
             (
                 "rules",
-                r#"echo '{"requirements":[],"safety":{"none":false,"items":[]}}'"#.to_owned(),
+                r#"echo '{"requirements":[{"id":"R-001","station":"s","text":"t","source":""}],"safety":{"none":false,"items":[]}}'"#.to_owned(),
                 1,
-                "INT4",
+                "INT2",
             ),
         ] {
             let dir = temp_dir(&format!("draft-{name}"));

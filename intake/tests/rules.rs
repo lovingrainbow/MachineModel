@@ -201,10 +201,6 @@ fn draft_rejects_invalid_output() {
             "PARSE",
         ),
         (
-            r#"{"requirements":[],"safety":{"none":false,"items":[]}}"#,
-            "INT4",
-        ),
-        (
             r#"{"requirements":[{"id":"R-1","station":"s","text":"t","source":"x"}],"safety":{"none":true,"items":[]}}"#,
             "INT1",
         ),
@@ -216,4 +212,21 @@ fn draft_rejects_invalid_output() {
         let errs = parse_draft(out).expect_err(out);
         assert_eq!(codes(&errs), [code], "{out}");
     }
+}
+
+#[test]
+fn draft_leaves_safety_decisions_to_the_engineer() {
+    let out = r#"{"requirements":[],"safety":{"none":true,"items":[
+        {"id":"SR-001","station":"s","text":"t","source":"x",
+         "handled_by":"safety_circuit","component":"K1"}]}}"#;
+    let yaml = parse_draft(out).expect("應可解析");
+    assert!(yaml.contains("none: false"), "{yaml}");
+    assert!(
+        !yaml.contains("handled_by") && !yaml.contains("component"),
+        "{yaml}"
+    );
+
+    let empty = parse_draft(r#"{"requirements":[],"safety":{"none":true,"items":[]}}"#)
+        .expect("空清單仍可起草");
+    assert!(empty.contains("none: false"), "{empty}");
 }

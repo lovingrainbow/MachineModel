@@ -296,9 +296,9 @@ const INSTRUCTIONS: &str = r#"你是設備需求整理助手。請從 input（�
 1. 不得虛構 input 沒有提到的需求或安全需求；不確定或缺漏的事項（例如缺料、卡料、斷電復歸、換線、手動操作）寫成 followups 的問題。
 2. id 依序編號：R-001、SR-001、F-001 起，三位數字，不重複。
 3. 一項需求一列；text 與 source 不得為空；source 依 input 填寫，input 沒有寫出處時填「逐字稿」。
-4. 安全需求（急停、安全門、光柵、雙手啟動等）放在 safety.items，不要放在 requirements。input 沒有任何安全需求時寫 "none": true 且 items 為空陣列，否則 "none": false。
+4. 安全需求（急停、安全門、光柵、雙手啟動等）放在 safety.items，不要放在 requirements。"none" 一律寫 false：有沒有安全需求由工程師判定。
 5. status 一律填「待確認」，followups 的 status 一律填 "open"。
-6. safety.items 可另有 "handled_by"（"safety_circuit" 或 "plc_non_safety"）與 "component"，只有 input 明確說明時才填，否則省略；由誰處理安全功能由工程師決定。"#;
+6. 不要填 "handled_by" 與 "component"：安全功能由誰處理由工程師決定。"#;
 
 /// 組出送進外部起草程式 stdin 的 JSON。
 pub fn draft_request(input: &str) -> String {
@@ -311,7 +311,8 @@ pub fn draft_request(input: &str) -> String {
 }
 
 /// 驗證外部程式的輸出並轉成草稿 YAML。所有 `status` 一律改為 `待確認`
-/// （followups 為 `open`）。格式錯誤或違反 INT1、INT2、INT4 時回診斷，不產生草稿。
+/// （followups 為 `open`）。屬於工程師決定的欄位一律清掉：`safety.none` 改為
+/// `false`、移除 `handled_by` 與 `component`。格式錯誤或違反 INT1、INT2 時回診斷。
 pub fn parse_draft(output: &str) -> Result<String, Vec<Diagnostic>> {
     const LOCATION: &str = "起草程式輸出";
     let mut value: serde_json::Value = serde_json::from_str(output.trim_start_matches('\u{feff}'))
@@ -328,11 +329,17 @@ pub fn parse_draft(output: &str) -> Result<String, Vec<Diagnostic>> {
             }
         }
     }
-    let file: Requirements =
+    let mut file: Requirements =
         serde_json::from_value(value).map_err(|e| vec![parse_error(LOCATION, &e)])?;
+    file.safety.none = false;
+    for item in &mut file.safety.items {
+        item.handled_by = None;
+        item.component = None;
+    }
     let mut diags = Vec::new();
     check_requirements(&file, false, &mut HashSet::new(), &mut diags);
-    diags.retain(|d| d.severity == Severity::Error);
+    // 空的安全清單配 `none: false` 是刻意的：INT4 留給人確認後的 `intake check`。
+    diags.retain(|d| d.severity == Severity::Error && d.code != "INT4");
     if !diags.is_empty() {
         return Err(diags);
     }
