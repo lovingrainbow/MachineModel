@@ -1,0 +1,18 @@
+﻿# 未經實機驗證。供人工對照輸入，不是 AutoShop 匯入格式。
+功能塊,類別,名稱,資料型別,初始值,掉電保持
+fx_cylinder,IN,lim_ext,BOOL,,否
+fx_cylinder,IN,lim_ret,BOOL,,否
+fx_cylinder,OUT,valve_ext,BOOL,,否
+fx_cylinder,OUT,valve_ret,BOOL,,否
+fx_cylinder,INOUT,ctrl,ST_fx_cylinder,,否
+fx_cylinder,VAR,req_ext,BOOL,,否
+fx_cylinder,VAR,req_ret,BOOL,,否
+fx_cylinder,VAR,tmr_ext,TON,,否
+fx_cylinder,VAR,tmr_ret,TON,,否
+fx_machine,IN,estop_ok,BOOL,,否
+fx_machine,INOUT,ctrl,ST_fx_machine,,否
+fx_machine,INOUT,stn,ST_fx_station,,否
+fx_station,INOUT,ctrl,ST_fx_station,,否
+fx_station,INOUT,cyl,ST_fx_cylinder,,否
+fx_station,VAR,step,INT,,否
+fx_station,VAR,start_prev,BOOL,,否

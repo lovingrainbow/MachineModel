@@ -1,14 +1,16 @@
 //! 由解析後的機台模型產生 ST 程式（規格 §7、§9.5）。
 //!
 //! 本 crate 不做 I/O：[`export`] 回 `(路徑, 內容)`，寫檔由呼叫端負責。
-//! 只有 `OpenPLC`（驗證目標）的寫出器，輸出未經實機驗證：[`export`] 輸出單一文字 ST，
+//! 所有輸出均未經實機驗證。驗證目標 `OpenPLC`：[`export`] 輸出單一文字 ST，
 //! [`openplc_editor::export`] 輸出 `OpenPLC` Editor 專案與配置好位址的模型副本。
+//! 匯川 H5U／Easy 備用路徑：[`inovance::export`] 輸出程式本體與供手動輸入的表格。
 
 use machine_model::catalog::UnitCatalog;
 use machine_model::diag::Diagnostic;
 use machine_model::resolve::ResolvedModel;
 
 pub mod dialect;
+pub mod inovance;
 pub mod openplc_editor;
 pub mod plan;
 pub mod writers;

@@ -1,0 +1,5 @@
+﻿# 未經實機驗證。供人工對照輸入，不是 AutoShop 匯入格式。
+實例名稱,功能塊
+fb_machine,fx_machine
+fb_st1,fx_station
+fb_cyl1,fx_cylinder
