@@ -1,0 +1,89 @@
+# 草稿，待使用者確認：由 AI 起草的情境與通過標準，不代表已認可的規格。
+# 每個情境先把輸入與參數寫到已知狀態。完成次數 D_DoneCount 由 PLC 持有、無法由情境清除，
+# 因此「單次循環」須排第一個，且對剛啟動（計數為 0）的 PLC 執行。
+never:
+  - { plc1.Y_CylExt: true, plc1.Y_CylRet: true }
+scenarios:
+  - name: 單次循環
+    steps:
+      - set:
+          plc1.X_EstopOk: true
+          plc1.M_Reset: false
+          plc1.M_Start: false
+          plc1.M_Stop: false
+          plc1.M_CylManExt: false
+          plc1.M_CylManRet: false
+          plc1.D_CylExtTime: 1000
+          plc1.D_CylRetTime: 1000
+      - delay_ms: 100
+      - expect: { plc1.D_DoneCount: 0, plc1.Y_CylExt: false, plc1.M_StationFault: false }
+      - set: { plc1.M_Start: true }
+      - until: { plc1.Y_CylExt: true, plc1.M_StationRunning: true, plc1.M_MachineRunning: true }
+        timeout_ms: 1000
+      - set: { plc1.M_Start: false }
+      - until: { plc1.M_CylAtExt: true }
+        timeout_ms: 2000
+      - until: { plc1.D_DoneCount: 1, plc1.M_StationRunning: false }
+        timeout_ms: 5000
+      - expect:
+          plc1.Y_CylExt: false
+          plc1.Y_CylRet: false
+          plc1.X_CylRetLs: true
+          plc1.M_MachineRunning: false
+          plc1.M_StationFault: false
+  - name: 伸出感測器失效
+    steps:
+      - set:
+          plc1.X_EstopOk: true
+          plc1.M_Reset: true
+          plc1.M_Start: false
+          plc1.M_Stop: false
+          plc1.M_CylManExt: false
+          plc1.M_CylManRet: false
+          plc1.D_CylExtTime: 1000
+          plc1.D_CylRetTime: 1000
+      - delay_ms: 100
+      - set: { plc1.M_Reset: false }
+      - delay_ms: 100
+      - force: { unit: cyl1, pin: lim_ext, value: false }
+      - set: { plc1.M_Start: true }
+      - until: { plc1.Y_CylExt: true }
+        timeout_ms: 1000
+      - set: { plc1.M_Start: false }
+      - until: { plc1.M_CylErrExt: true, plc1.M_StationFault: true }
+        timeout_ms: 3000
+      - delay_ms: 100
+      - expect: { plc1.Y_CylExt: false, plc1.M_StationRunning: false, plc1.M_CylAtExt: false }
+      - unforce: { unit: cyl1, pin: lim_ext }
+      - set: { plc1.M_Reset: true }
+      - until: { plc1.M_CylErrExt: false, plc1.M_StationFault: false }
+        timeout_ms: 1000
+      - set: { plc1.M_Reset: false }
+  - name: 緊急停止
+    steps:
+      - set:
+          plc1.X_EstopOk: true
+          plc1.M_Reset: true
+          plc1.M_Start: false
+          plc1.M_Stop: false
+          plc1.M_CylManExt: false
+          plc1.M_CylManRet: false
+          plc1.D_CylExtTime: 1000
+          plc1.D_CylRetTime: 1000
+      - delay_ms: 100
+      - set: { plc1.M_Reset: false }
+      - delay_ms: 100
+      - set: { plc1.M_Start: true }
+      - until: { plc1.Y_CylExt: true }
+        timeout_ms: 1000
+      - set: { plc1.M_Start: false, plc1.X_EstopOk: false }
+      - until: { plc1.Y_CylExt: false, plc1.M_EstopAlarm: true, plc1.M_StationRunning: false }
+        timeout_ms: 500
+      - set: { plc1.X_EstopOk: true }
+      - until: { plc1.M_EstopAlarm: false }
+        timeout_ms: 500
+      - delay_ms: 500
+      - expect:
+          plc1.Y_CylExt: false
+          plc1.Y_CylRet: false
+          plc1.M_StationRunning: false
