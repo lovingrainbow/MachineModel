@@ -8,6 +8,7 @@ use clap::{Parser, Subcommand};
 mod check;
 mod check_types;
 mod dump;
+mod export_st;
 mod write_report;
 
 /// 設計期檢查命令列工具。
@@ -32,6 +33,8 @@ enum Command {
     CheckTypes(check_types::Args),
     /// 列出最終可寫清單與覆寫差異（§9.3）。
     WriteReport(write_report::Args),
+    /// 依規格 §7 降階並匯出 ST。
+    ExportSt(export_st::Args),
 }
 
 fn main() {
@@ -45,5 +48,6 @@ fn run() -> i32 {
         Command::Dump(args) => dump::run(&args),
         Command::CheckTypes(args) => check_types::run(&args),
         Command::WriteReport(args) => write_report::run(&args),
+        Command::ExportSt(args) => export_st::run(&args),
     }
 }

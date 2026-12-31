@@ -1,0 +1,13 @@
+# 行為驗證用夾具類型，不是標準類型。
+id: fx_machine
+version: 1
+title: 夾具：機台根
+field:
+  in:
+    estop_ok: { type: bool }
+ctrl:
+  man_reset: { label: 復歸 }
+  at_running: {}
+  error_estop: { message: 緊急停止 }
+parts:
+  stn: fx_station

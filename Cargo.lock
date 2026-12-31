@@ -1891,6 +1891,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "st-export",
  "toml",
 ]
 
@@ -2589,7 +2590,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 [[package]]
 name = "plc-common"
 version = "0.1.0"
-source = "git+https://github.com/lovingrainbow/plc-common?tag=v0.1.0#06ebe2de3274a7112653f1d67df46857bc9ce6c9"
+source = "git+https://github.com/lovingrainbow/plc-common?tag=v0.2.0#ce24a2c3b5601424df578a7b8d8377201517dc11"
 dependencies = [
  "serde",
 ]
@@ -3142,6 +3143,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eda41003dc44290527a59b13432d4a0379379fa074b70174882adfbdfd917844"
 dependencies = [
  "bitflags 2.13.2",
+]
+
+[[package]]
+name = "st-export"
+version = "0.1.0"
+dependencies = [
+ "machine-model",
+ "plc-common",
+ "serde_json",
+ "serde_yaml_ng",
 ]
 
 [[package]]

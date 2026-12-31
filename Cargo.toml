@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["machine-model", "machinemodel", "tools/model-debugger"]
+members = ["machine-model", "machinemodel", "st-export", "tools/model-debugger"]
 
 [workspace.package]
 version = "0.1.0"

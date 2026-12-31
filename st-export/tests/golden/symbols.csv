@@ -1,0 +1,9 @@
+Symbol,Type,Address,TagId
+plc1_X_Ext,BOOL,X010,plc1.X_Ext
+plc1_Y_Ext,BOOL,Y010,plc1.Y_Ext
+plc1_M_Start,BOOL,M100,plc1.M_Start
+plc1_M_Man,BOOL,M101,plc1.M_Man
+plc1_M_AtExt,BOOL,M102,plc1.M_AtExt
+plc1_M_Running,BOOL,M103,plc1.M_Running
+plc1_D_Time,INT,D100,plc1.D_Time
+plc1_D_Note,STRING,D200,plc1.D_Note

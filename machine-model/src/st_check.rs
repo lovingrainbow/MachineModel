@@ -652,7 +652,14 @@ fn check_litest(ty: &UnitType, p: &Parsed, root: &str, out: &mut Vec<Diagnostic>
     for (idx, t) in p.body.iter().enumerate() {
         if t.kind == Kind::Ident {
             let up = t.text.to_ascii_uppercase();
-            if up == "ELSEIF" {
+            if up == "REGION" {
+                // LiteST 有 REGION，但旁檔要與 OpenPLC 驗證共用（規格 §4.3）。
+                out.push(Diagnostic::error(
+                    "U23",
+                    at(t.line),
+                    "旁檔不使用 `REGION`：OpenPLC 驗證的編譯器不支援，請改用註解分段",
+                ));
+            } else if up == "ELSEIF" {
                 out.push(Diagnostic::error(
                     "U23",
                     at(t.line),
@@ -938,7 +945,6 @@ END_FUNCTION_BLOCK
     #[test]
     fn u24_all_pairs_balance() {
         let body = "\
-REGION 區塊
     CASE step OF
         1: step := 2;
     ELSE
@@ -947,13 +953,21 @@ REGION 區塊
     WHILE step < 3 DO step := step + 1; END_WHILE;
     REPEAT step := step + 1; UNTIL step > 5 END_REPEAT;
     FOR step := 0 TO 3 BY 1 DO CONTINUE; END_FOR;
-END_REGION
 ";
         let text = GOOD.replace("(* 夾具本體 *)", body);
         assert_eq!(messages(&text), "");
     }
 
     // ---- U23 ----
+
+    #[test]
+    fn u23_region_is_rejected_because_sidecars_are_shared_with_openplc() {
+        for body in ["REGION 區塊\nEND_REGION\n", "region 區塊\nend_region\n"] {
+            let text = GOOD.replace("(* 夾具本體 *)", body);
+            let m = messages(&text);
+            assert!(m.contains("[U23]") && m.contains("REGION"), "{m}");
+        }
+    }
 
     #[test]
     fn u23_elseif_is_rejected_with_hint() {

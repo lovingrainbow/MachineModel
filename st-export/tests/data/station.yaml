@@ -1,0 +1,9 @@
+id: clamp_station
+version: 1
+title: 測試工站
+ctrl:
+  cmd_go:  {}
+  at_busy: {}
+parts:
+  cyl: clamp
+  spare: lamp

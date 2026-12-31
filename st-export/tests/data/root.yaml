@@ -1,0 +1,8 @@
+id: cell_root
+version: 3
+title: 測試根
+ctrl:
+  man_start:  {}
+  at_running: {}
+parts:
+  stn: clamp_station

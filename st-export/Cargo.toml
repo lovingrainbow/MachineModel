@@ -1,0 +1,19 @@
+[package]
+name = "st-export"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "由 machine.yaml v2 與 Unit 類型檔產生 ST 程式（規格 §7），不做 I/O"
+
+[dependencies]
+machine-model = { path = "../machine-model" }
+# tag 與 machine-model 一致；尚未打含 `openplc_tcp` 的新 tag 前，由 workspace 的 patch 接手
+plc-common = { git = "https://github.com/lovingrainbow/plc-common", tag = "v0.2.0" }
+serde_yaml_ng = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

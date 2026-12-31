@@ -1,0 +1,63 @@
+# 行為驗證用夾具機台（不是標準類型，不代表任何實際機台）。
+schema_version: 2
+machine:
+  id: fx_cyl_station
+  title: 夾具：單站單缸
+  plcs:
+    - { id: plc1, family: inovance_easy_tcp }
+units:
+  - id: machine
+    type: fx_machine
+    type_version: 1
+    bind:
+      estop_ok: plc1.X_EstopOk
+      man_reset: plc1.M_Reset
+      at_running: plc1.M_MachineRunning
+      error_estop: plc1.M_EstopAlarm
+      stn: st1
+  - id: st1
+    type: fx_station
+    type_version: 1
+    bind:
+      man_start: plc1.M_Start
+      man_stop: plc1.M_Stop
+      at_running: plc1.M_StationRunning
+      count_done: plc1.D_DoneCount
+      error_fault: plc1.M_StationFault
+      cyl: cyl1
+  - id: cyl1
+    type: fx_cylinder
+    type_version: 1
+    bind:
+      lim_ext: plc1.X_CylExtLs
+      lim_ret: plc1.X_CylRetLs
+      valve_ext: plc1.Y_CylExt
+      valve_ret: plc1.Y_CylRet
+      man_ext: plc1.M_CylManExt
+      man_ret: plc1.M_CylManRet
+      at_ext: plc1.M_CylAtExt
+      par_ext_time: plc1.D_CylExtTime
+      par_ret_time: plc1.D_CylRetTime
+      error_ext: plc1.M_CylErrExt
+      error_ret: plc1.M_CylErrRet
+tags:
+  - { id: plc1.X_EstopOk, address: X0, type: bool, label: 緊急停止迴路正常 }
+  - { id: plc1.X_CylExtLs, address: X1, type: bool, label: 氣缸伸出極限 }
+  - { id: plc1.X_CylRetLs, address: X2, type: bool, label: 氣缸縮回極限 }
+  - { id: plc1.Y_CylExt, address: Y0, type: bool, label: 伸出電磁閥 }
+  - { id: plc1.Y_CylRet, address: Y1, type: bool, label: 縮回電磁閥 }
+  - { id: plc1.M_Reset, address: M0, type: bool, label: 復歸 }
+  - { id: plc1.M_MachineRunning, address: M1, type: bool, label: 機台運轉中 }
+  - { id: plc1.M_EstopAlarm, address: M2, type: bool, label: 緊急停止警報 }
+  - { id: plc1.M_Start, address: M10, type: bool, label: 啟動 }
+  - { id: plc1.M_Stop, address: M11, type: bool, label: 停止 }
+  - { id: plc1.M_StationRunning, address: M12, type: bool, label: 站運轉中 }
+  - { id: plc1.M_StationFault, address: M13, type: bool, label: 站異常 }
+  - { id: plc1.M_CylManExt, address: M20, type: bool, label: 手動伸出 }
+  - { id: plc1.M_CylManRet, address: M21, type: bool, label: 手動縮回 }
+  - { id: plc1.M_CylAtExt, address: M22, type: bool, label: 已伸出 }
+  - { id: plc1.M_CylErrExt, address: M23, type: bool, label: 伸出逾時 }
+  - { id: plc1.M_CylErrRet, address: M24, type: bool, label: 縮回逾時 }
+  - { id: plc1.D_DoneCount, address: D0, type: int32, label: 完成次數 }
+  - { id: plc1.D_CylExtTime, address: D10, type: int16, label: 伸出逾時時間, unit: ms, min: 0, max: 30000, default: 3000 }
+  - { id: plc1.D_CylRetTime, address: D11, type: int16, label: 縮回逾時時間, unit: ms, min: 0, max: 30000, default: 3000 }

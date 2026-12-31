@@ -201,7 +201,9 @@ Schema 由命名規則表（§5）產生，不手寫。檔案：`standards/schem
   - `ctrl` 的成員由類型檔 `ctrl` 腳機械導出（§7）；本體以 `ctrl.<接腳名>` 存取。
   - `parts` 以 `VAR_IN_OUT <part名> : ST_<part類型id>` 宣告。
 - 型別限 LiteST 可用者：`BOOL`、`INT`、`DINT`、`REAL`、`STRING`、`BYTE`（陣列與結構另計）。標量詞彙對照：`bool→BOOL`、`int16→INT`、`int32→DINT`、`float32→REAL`、`string:N→STRING`；`uint16`、`uint32`、`int64`、`uint64`、`float64` 無對應型別，出現在匯出範圍內即為 U25。
-- 目標方言：Inovance H5U／Easy 的 LiteST（H5U 韌體 ≥ V5.14.0.0、Easy 韌體 ≥ V5.67.0.0、AutoShop ≥ V4.8.1.0；使用 `REGION` 需韌體 ≥ V6.5.0.0、AutoShop ≥ V4.11.0.0）。其他廠牌方言不在 P4。
+- 目標方言：Inovance H5U／Easy 的 LiteST（H5U 韌體 ≥ V5.14.0.0、Easy 韌體 ≥ V5.67.0.0、AutoShop ≥ V4.8.1.0；使用 `REGION` 需韌體 ≥ V6.5.0.0、AutoShop ≥ V4.11.0.0）。其他廠牌的實機方言不在 P4；OpenPLC 僅作驗證目標（見下）。
+- **驗證目標（softPLC）**：匯出結果先在 OpenPLC 上做編譯驗證與行為驗證，傳統 PLC 的實機驗證延後（`docs/adr/0001-softplc-verification-first.md`）。同一份 `.st` 兩邊共用：本體限 LiteST 子集，**不使用 `REGION`**（STruC++ 未見支援），也不得寫 OpenPLC 專屬語法。
+- **行為驗證的測試檔**：預期行為寫成 STruC++ 的 ST 測試檔，每個類型一份，整包測試另外每台夾具機台一份；內容須由人確認。先用測試夾具類型，不進 `standards/`。
 - 驗證器（U21～U24）是輕量掃描器，只用 `std`，**不是**完整 ST 解析器；型別相容與變數是否宣告過交給 IDE 編譯。
 - 標準類型的 `.st` 與類型檔一併內嵌、一併釘選：雜湊涵蓋兩者，改 ST 必須調高 `version`（§9.1）。
 
@@ -321,7 +323,7 @@ IR 保留樹狀；匯出器預設輸出降階形式：
 | U20 | 匯出 ST 時，被使用的 Unit 類型必須有 `.st` 旁檔（§4.3）；`check` 不要求 |
 | U21 | `.st` 恰有一個 `FUNCTION_BLOCK`，名稱等於類型 id |
 | U22 | `.st` 的 `VAR_INPUT`／`VAR_OUTPUT` 與 `field.in`／`field.out` 的名稱、方向、型別一致；`VAR_IN_OUT` 恰有 `ctrl`（型別 `ST_<id>`）與 `parts` 各項；本體引用的 `ctrl.<名>` 必須是 `ctrl` 腳 |
-| U23 | `.st` 只可使用 LiteST 手冊列出的語句與型別：`:=`、FB 呼叫、`IF`／`ELSIF`／`ELSE`、`CASE`、`WHILE`、`REPEAT`、`FOR`、`EXIT`、`CONTINUE`、`RETURN`、`REGION`；關鍵字須為 `ELSIF`（非 `ELSEIF`）；FB 呼叫的輸出實參不得是運算式；本體不得超過 1000 行（§11 #19） |
+| U23 | `.st` 只可使用 LiteST 手冊列出的語句與型別：`:=`、FB 呼叫、`IF`／`ELSIF`／`ELSE`、`CASE`、`WHILE`、`REPEAT`、`FOR`、`EXIT`、`CONTINUE`、`RETURN`（不含 `REGION`，見 §4.3）；關鍵字須為 `ELSIF`（非 `ELSEIF`）；FB 呼叫的輸出實參不得是運算式；本體不得超過 1000 行（§11 #19） |
 | U24 | `.st` 結構成對：`IF`／`END_IF`、`FOR`／`END_FOR`、`WHILE`／`END_WHILE`、`REPEAT`／`END_REPEAT`、`CASE`／`END_CASE`、`REGION`／`END_REGION`、`VAR*`／`END_VAR`、`FUNCTION_BLOCK`／`END_FUNCTION_BLOCK`；去除註解與字串後判定 |
 | U25 | 匯出時，Tag 與接腳型別必須有 LiteST 對應型別（§4.3）；沒有對應者列出 Tag／接腳並失敗，不靜默轉型 |
 
@@ -426,6 +428,7 @@ IR 保留樹狀；匯出器預設輸出降階形式：
 - `check-types [<資料夾>]`：檢查類型檔（含 JSON Schema，需 `schema` feature）與標準目錄。
 - `write-report <machine.yaml> --service <service.toml>`：列出最終可寫清單與覆寫差異（§9.3）。
 - `export-st <machine.yaml> --out <資料夾>`（P4）：依 §7 降階，輸出 AutoShop 可用的資料：每個 FB 的純本體 `.st`、MAIN 本體、結構／全域變數／FB 介面／FB 實例的表格（CSV，格式見 §11 #21）、`symbols.csv`（符號→Tag id）。輸出與 `write_candidate`、`writable`、`safety_monitor` 無關，**不產生任何互鎖或護欄邏輯**；安全條件由工程師寫在 FB 的 ST（`ena_` 腳）。
+  - OpenPLC 驗證用的匯出（P4 階段 A／B）由同一份降階結果產生：階段 A 輸出可由 STruC++ 直接編譯的文字 ST，**不帶實體位址**；階段 B 另輸出 OpenPLC Editor 專案，位址來自自動產生的 `openplc` 家族 `machine.yaml` 副本（原檔不動）。輸出檔頭分開標示「行為驗證」與「實機驗證」狀態；OpenPLC 通過**不**代表匯川版通過實機驗證。
 - 退出碼：0 通過、1 有錯誤、2 用法或檔案讀寫錯誤。
 - HMI 引用檢查（§9.4 第一級）在需要時再加。
 
@@ -472,6 +475,10 @@ IR 保留樹狀；匯出器預設輸出降階形式：
 | 20 | ST 匯出是否生成互鎖 | **已決：否**（P4 與安全護欄無關） |
 | 21 | AutoShop 變數表／結構／FB 的 CSV 匯入匯出格式與可否匯入 | **待使用者在 AutoShop 確認**；手冊只說明可匯出 CSV（FAQ 29.7），未給欄位。確認前表格輸出標「未經實機驗證」，退路為逐行對照表供手動貼上 |
 | 22 | `uint16`、`uint32`、`int64`、`uint64`、`float64` 在 Inovance 無對應型別 | 暫以 U25 於匯出時報錯；是否改為限制 Tag 型別或自動換型，待決 |
+| 23 | 驗證順序 | **已決**：softPLC（OpenPLC）先行，做到端到端行為驗證；AutoShop 表格格式（#21）、Inovance 寫出器與實機驗證延後 |
+| 24 | STruC++ 能否編譯匯出的整包程式，ST 測試檔能否讀寫全域變數 | **已實測（v1.0.0）**：可編譯；測試檔不能讀寫全域變數，整包邏輯改放 `FUNCTION_BLOCK machine_logic`，`MAIN` 只接線（Plan 4 A0 結果） |
+| 25 | `openplc` 家族的位址表與 OpenPLC Editor 專案格式 | **已實測**：Editor／Runtime v4.4.1 端到端通過（夾具機台）；位址表在 `plc-common` |
+| 26 | `openplc_tcp` 的規則放寬（實作已採用）：`field.in` 可綁任何類別（模擬輸入須能經 Modbus 寫入）；`field.out` 用 `%QX`／`%QW`，32／64 位元可用 `%MD`／`%ML`；bool `%MX`／`%QX` 允許 `polarity`（R24）；副本移除 `diff_scope`、`sources`。家族數由 56 增為 57 | **待使用者確認**，確認後併入 §3、§8 |
 
 ---
 
@@ -485,6 +492,6 @@ IR 保留樹狀；匯出器預設輸出降階形式：
 4. **PlcDataService 整合**（AIAutomation 專案 `runtime/datasvc`）：`model_source` 改用函式庫；`[[tag_override]]` 與護欄；API 帶 `writable` 與來源。
 5. **貼標機黃金案例重構**（AIAutomation 專案 `machines/`）。
 6. **AIAutomation 遷移**：`aia-core`／`aia-cli` 改用 v2、移除內部 `model/machine-model`（待決 #16）。
-7. **ST 匯出（P4）**：`.st` 旁檔、驗證器 U20～U25、`export-st`；先做 Inovance 精簡版。計畫見 `plans/2026-10-18-plan-4-st-codegen.md`。（本文其他處的「P4」即指本項，與此清單序號無關。）
+7. **ST 匯出（P4）**：`.st` 旁檔、驗證器 U20～U25、`export-st`；先以 OpenPLC 驗證（階段 A：STruC++；階段 B：Runtime v4、Modbus、DataService），Inovance 寫出器與實機驗證延後。計畫見 `plans/2026-10-18-plan-4-st-codegen.md`。（本文其他處的「P4」即指本項，與此清單序號無關。）
 
-不在範圍：其他廠牌的 ST 方言、範本 CRUD（Unit 類型檔＋旁檔已取代）、ST 內互鎖生成、機台框架（P6）、未降階的 FB 型匯出、HMI 整合（§9.4 第二、三級）。
+不在範圍：作為交付用匯出目標的其他廠牌 ST 方言（OpenPLC 只是驗證目標）、範本 CRUD（Unit 類型檔＋旁檔已取代）、ST 內互鎖生成、機台框架（P6）、未降階的 FB 型匯出、HMI 整合（§9.4 第二、三級）。

@@ -1,8 +1,14 @@
 //! 位址解析：依家族設定表把 `X010`、`D100`、`R5.3` 解析成「類別＋數值＋位元」。
 //!
+//! `openplc_tcp`（僅供驗證用）的位址是 `%QX0.1`、`%MD3` 這種寫法，語法由 `plc-common` 的
+//! `OpenplcAddress` 決定。位元類別的 [`Address::number`] 是以位元計的線性序號
+//! （`位元組 * 8 + 位元`），[`Address::bit`] 恆為 `None`。
+//!
 //! 位址校驗以本模組為準，執行期解碼以 Driver 為準（spec §2.4）。
 
 use std::fmt;
+
+use plc_common::OpenplcAddress;
 
 use crate::family::{ClassProfile, Family, Grammar, OPAQUE_CLASS};
 
@@ -48,6 +54,9 @@ impl fmt::Display for AddressError {
 pub fn parse(family: Family, text: &str) -> Result<Address, AddressError> {
     if text.is_empty() {
         return Err(AddressError::Empty);
+    }
+    if family == Family::OpenplcTcp {
+        return parse_openplc(family, text);
     }
     let letters_end = text
         .find(|c: char| !c.is_ascii_alphabetic())
@@ -103,6 +112,33 @@ pub fn parse(family: Family, text: &str) -> Result<Address, AddressError> {
         }
     };
     Ok(Address { class, number, bit })
+}
+
+fn parse_openplc(family: Family, text: &str) -> Result<Address, AddressError> {
+    let prefix = text.get(..3).unwrap_or(text);
+    let Grammar::Classes(classes) = family.grammar() else {
+        return Err(AddressError::UnknownClass(prefix.to_owned()));
+    };
+    if !classes.iter().any(|c| c.name.eq_ignore_ascii_case(prefix)) {
+        return Err(AddressError::UnknownClass(prefix.to_owned()));
+    }
+    let rest = &text[prefix.len()..];
+    let bad = || AddressError::BadNumber(rest.to_owned());
+    // `OpenplcAddress::parse` 容許前後空白；模型的位址不容許
+    if text != text.trim() {
+        return Err(bad());
+    }
+    let a = OpenplcAddress::parse(text).map_err(|_| bad())?;
+    let number = if a.class.dotted_bit {
+        a.index * 8 + u32::from(a.bit)
+    } else {
+        a.index
+    };
+    Ok(Address {
+        class: a.class,
+        number,
+        bit: None,
+    })
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use crate::address;
 use crate::catalog::UnitCatalog;
 use crate::diag::Diagnostic;
-use crate::family::ClassProfile;
+use crate::family::{ClassProfile, Family};
 use crate::naming::{BindPolicy, Prefix};
 use crate::schema::{BindRef, MachineModel, Plc, Tag, classify_bind, split_id};
 use crate::types::DataType;
@@ -116,9 +116,13 @@ pub(super) fn check(m: &MachineModel, catalog: &UnitCatalog, out: &mut Vec<Diagn
             }
 
             let class = class_of(tag, &plcs);
+            let openplc = split_id(&tag.id)
+                .and_then(|(plc, _)| plcs.get(plc))
+                .is_some_and(|p| p.family == Family::OpenplcTcp);
             match pin {
                 PinRef::FieldIn(_) => {
-                    if class.is_some_and(|c| !c.read_only) {
+                    // `openplc_tcp` 的模擬輸入經 Modbus 寫入，不能放唯讀類別
+                    if !openplc && class.is_some_and(|c| !c.read_only) {
                         out.push(Diagnostic::error(
                             code,
                             &uloc,
@@ -127,7 +131,15 @@ pub(super) fn check(m: &MachineModel, catalog: &UnitCatalog, out: &mut Vec<Diagn
                     }
                 }
                 PinRef::FieldOut(_) => {
-                    if class.is_some_and(|c| c.name != "Y") {
+                    let is_output = |name: &str| {
+                        if openplc {
+                            // 32／64 位元沒有 `%Q` 類別
+                            name.starts_with("%Q") || name == "%MD" || name == "%ML"
+                        } else {
+                            name == "Y"
+                        }
+                    };
+                    if class.is_some_and(|c| !is_output(c.name)) {
                         out.push(Diagnostic::error(
                             code,
                             &uloc,

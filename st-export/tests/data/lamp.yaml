@@ -1,0 +1,5 @@
+id: lamp
+version: 1
+title: 未安裝的燈
+ctrl:
+  at_on: {}

@@ -1,0 +1,14 @@
+# 行為驗證用夾具類型，不是標準類型。
+id: fx_station
+version: 1
+title: 夾具：單缸工作站
+ctrl:
+  man_start: { label: 啟動 }
+  man_stop: { label: 停止 }
+  cmd_reset: {}
+  ena_run: {}
+  at_running: {}
+  count_done: {}
+  error_fault: { message: 站內氣缸異常 }
+parts:
+  cyl: fx_cylinder

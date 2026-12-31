@@ -1,0 +1,15 @@
+id: clamp
+version: 2
+title: 測試夾爪
+field:
+  in:
+    lim_ext: { type: bool }
+    lim_ret: { type: bool, required: false }
+  out:
+    valve_ext: { type: bool }
+ctrl:
+  cmd_ext:  {}
+  man_ext:  {}
+  at_ext:   {}
+  par_time: { type: int16, min: 0, max: 30000, default: 3000 }
+  msg_note: { type: 'string:16' }

@@ -1,0 +1,38 @@
+schema_version: 2
+machine:
+  id: cell
+  plcs:
+    - { id: plc1, family: inovance_easy }
+tags:
+  - { id: plc1.X_Ext, address: X010, type: bool }
+  - { id: plc1.Y_Ext, address: Y010, type: bool }
+  - { id: plc1.M_Start, address: M100, type: bool }
+  - { id: plc1.M_Man, address: M101, type: bool }
+  - { id: plc1.M_AtExt, address: M102, type: bool }
+  - { id: plc1.M_Running, address: M103, type: bool }
+  - { id: plc1.D_Time, address: D100, type: int16, retain: true }
+  - { id: plc1.D_Note, address: D200, type: 'string:16' }
+  - { id: plc1.M_Unused, address: M200, type: bool }
+units:
+  - id: cyl1
+    type: clamp
+    type_version: 2
+    bind:
+      lim_ext: plc1.X_Ext
+      lim_ret: null
+      valve_ext: plc1.Y_Ext
+      man_ext: plc1.M_Man
+      at_ext: plc1.M_AtExt
+      par_time: plc1.D_Time
+      msg_note: plc1.D_Note
+  - id: st1
+    type: clamp_station
+    type_version: 1
+    bind: { cyl: cyl1 }
+  - id: machine
+    type: cell_root
+    type_version: 3
+    bind:
+      stn: st1
+      man_start: plc1.M_Start
+      at_running: plc1.M_Running

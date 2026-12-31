@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::address::{self, Address};
 use crate::diag::Diagnostic;
-use crate::family::{ClassProfile, Width};
+use crate::family::{AllowedTypes, ClassProfile, Family, Width};
 use crate::schema::{MachineModel, Plc, Tag, split_id};
 use crate::types::DataType;
 
@@ -57,7 +57,7 @@ fn check_tags(plcs: &[Plc], tags: &[Tag], out: &mut Vec<Diagnostic>) {
         let Ok(ty) = DataType::parse(&t.ty) else {
             continue; // R2 已回報
         };
-        check_polarity(t, &ty, class, &loc, out);
+        check_polarity(t, &ty, plc.family, class, &loc, out);
         // 非空語法沒有位址類別與範圍，不做型別、重疊檢查（見 family.rs 的可信度說明）
         if class.opaque {
             continue;
@@ -96,11 +96,14 @@ fn check_tags(plcs: &[Plc], tags: &[Tag], out: &mut Vec<Diagnostic>) {
 fn check_polarity(
     t: &Tag,
     ty: &DataType,
+    family: Family,
     class: &ClassProfile,
     loc: &str,
     out: &mut Vec<Diagnostic>,
 ) {
-    if t.polarity.is_some() && !(ty.is_bool() && !ty.array && class.read_only) {
+    // `openplc_tcp` 沒有可寫入的唯讀輸入類別：模擬輸入放在 `%MX`／`%QX`，所以任何位元類別都可帶極性
+    let input = class.read_only || (family == Family::OpenplcTcp && class.width == Width::Bit);
+    if t.polarity.is_some() && !(ty.is_bool() && !ty.array && input) {
         out.push(Diagnostic::error(
             "R24",
             loc,
@@ -111,6 +114,14 @@ fn check_polarity(
 
 /// 位址的型別是否與類別相容（R19）。
 pub(crate) fn type_fits(class: &ClassProfile, addr: &Address, ty: &DataType) -> Result<(), String> {
+    // 有逐類別型別表的家族（`openplc_tcp`）直接查表
+    if class.types != AllowedTypes::Unrestricted {
+        return if class.types.allows(ty.scalar) {
+            Ok(())
+        } else {
+            Err(format!("{} 類別不支援此型別", class.name))
+        };
+    }
     match class.width {
         Width::Bit => {
             if ty.is_bool() {
@@ -145,11 +156,14 @@ pub(crate) fn occupancy(
     }
     let span = match class.width {
         Width::Bit => ty.len,
-        Width::Word => ty.words(),
+        // 一個編號佔 `units` 個字組（`%MD` 為 2）；一般家族 `units` 為 1
+        Width::Word => ty.words().div_ceil(usize::from(class.units)),
     };
     let span = u32::try_from(span).unwrap_or(u32::MAX);
     let end = addr.number.saturating_add(span);
-    if end > class.max.saturating_add(1) {
+    // 位元組.位元 類別的 `max` 是位元組編號，佔用以位元計
+    let per_index = if class.dotted_bit { 8 } else { 1 };
+    if end > class.max.saturating_add(1).saturating_mul(per_index) {
         return Err(format!(
             "{} 類別從 {} 起佔用 {span} 個位址，超過上限 {}",
             class.name, addr.number, class.max
