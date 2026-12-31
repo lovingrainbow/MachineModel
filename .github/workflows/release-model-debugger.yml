@@ -1,0 +1,52 @@
+name: release-model-debugger
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux system deps
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev
+      - name: Build release
+        run: cargo build --release -p model-debugger
+      - name: Stage artifact
+        shell: bash
+        run: |
+          mkdir -p out
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp target/release/model-debugger.exe out/model-debugger-windows-x64.exe
+          elif [ "$RUNNER_OS" = "macOS" ]; then
+            cp target/release/model-debugger out/model-debugger-macos-$(uname -m)
+          else
+            cp target/release/model-debugger out/model-debugger-linux-x64
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model-debugger-${{ runner.os }}
+          path: out/*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
