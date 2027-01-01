@@ -4,6 +4,7 @@ VAR_INPUT
     estop_ok : BOOL;
     man_start : BOOL;
     man_stop : BOOL;
+    man_cycle_stop : BOOL;
     man_pause : BOOL;
     man_home : BOOL;
     man_reset : BOOL;
@@ -15,6 +16,7 @@ END_VAR
 VAR_OUTPUT
     at_state : INT;
     at_running : BOOL;
+    at_stopping : BOOL;
     error_estop : BOOL;
     stn_ena_run : BOOL;
     stn_ena_man : BOOL;
@@ -31,6 +33,7 @@ END_VAR
 
 s.man_start := man_start;
 s.man_stop := man_stop;
+s.man_cycle_stop := man_cycle_stop;
 s.man_pause := man_pause;
 s.man_home := man_home;
 s.man_reset := man_reset;
@@ -41,6 +44,7 @@ st.error_fault := stn_error_fault;
 fb(estop_ok := estop_ok, ctrl := s, stn := st);
 at_state := s.at_state;
 at_running := s.at_running;
+at_stopping := s.at_stopping;
 error_estop := s.error_estop;
 stn_ena_run := st.ena_run;
 stn_ena_man := st.ena_man;

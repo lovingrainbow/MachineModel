@@ -40,7 +40,9 @@ fn all_fixture_scenarios_pass_in_order() {
     assert_eq!(
         names,
         [
-            "單次循環",
+            "啟動後循環停止，只做一次循環",
+            "連續循環",
+            "立即停止",
             "伸出感測器失效",
             "緊急停止、軟體復歸、原點復歸",
             "暫停與繼續"
@@ -103,7 +105,7 @@ fn never_condition_is_checked_on_every_poll() {
 fn broken_plc_is_caught_by_the_estop_scenario() {
     let mut plc = FakePlc::new();
     plc.ignore_estop = true;
-    let f = run_scenario(&mut sim(), &mut plc, &fixture()[2], POLL).expect_err("應失敗");
+    let f = run_scenario(&mut sim(), &mut plc, &fixture()[4], POLL).expect_err("應失敗");
     assert_eq!(f.scenario, "緊急停止、軟體復歸、原點復歸");
     assert_eq!(f.kind, FailureKind::Timeout);
 }

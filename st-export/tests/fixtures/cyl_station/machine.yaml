@@ -13,12 +13,14 @@ units:
       estop_ok: plc1.X_EstopOk
       man_start: plc1.M_Start
       man_stop: plc1.M_Stop
+      man_cycle_stop: plc1.M_CycleStop
       man_pause: plc1.M_Pause
       man_home: plc1.M_Home
       man_reset: plc1.M_Reset
       man_manual: plc1.M_Manual
       at_state: plc1.D_State
       at_running: plc1.M_MachineRunning
+      at_stopping: plc1.M_CycleStopping
       error_estop: plc1.M_EstopAlarm
       stn: st1
   - id: st1
@@ -57,8 +59,10 @@ tags:
   - { id: plc1.M_Pause, address: M3, type: bool, label: 暫停 }
   - { id: plc1.M_Home, address: M4, type: bool, label: 原點復歸 }
   - { id: plc1.M_Manual, address: M5, type: bool, label: 手動模式 }
+  - { id: plc1.M_CycleStop, address: M6, type: bool, label: 循環停止 }
+  - { id: plc1.M_CycleStopping, address: M7, type: bool, label: 循環停止中 }
   - { id: plc1.M_Start, address: M10, type: bool, label: 啟動 }
-  - { id: plc1.M_Stop, address: M11, type: bool, label: 停止 }
+  - { id: plc1.M_Stop, address: M11, type: bool, label: 立即停止 }
   - { id: plc1.M_StationRunning, address: M12, type: bool, label: 站運轉中 }
   - { id: plc1.M_StationFault, address: M13, type: bool, label: 站異常 }
   - { id: plc1.M_StationAtHome, address: M14, type: bool, label: 站在原點 }

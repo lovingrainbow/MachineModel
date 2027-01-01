@@ -2,17 +2,18 @@
 # 其餘時限與暫停行為由 AI 起草，待使用者確認。
 # 每個情境先把輸入與參數寫到已知狀態，並軟體復歸一次（PLC 上電時急停警報是鎖住的）。
 # 完成次數 D_DoneCount 由 PLC 持有、無法由情境清除，
-# 因此「單次循環」須排第一個，且對剛啟動（計數為 0）的 PLC 執行。
+# 因此前兩個情境須依序排在最前面，且對剛啟動（計數為 0）的 PLC 執行。
 never:
   - { plc1.Y_CylExt: true, plc1.Y_CylRet: true }
 scenarios:
-  - name: 單次循環
+  - name: 啟動後循環停止，只做一次循環
     steps:
       - set:
           plc1.X_EstopOk: true
           plc1.M_Reset: false
           plc1.M_Start: false
           plc1.M_Stop: false
+          plc1.M_CycleStop: false
           plc1.M_Pause: false
           plc1.M_Home: false
           plc1.M_Manual: false
@@ -32,6 +33,10 @@ scenarios:
       - until: { plc1.Y_CylExt: true, plc1.D_State: 2 }
         timeout_ms: 1000
       - set: { plc1.M_Start: false }
+      - set: { plc1.M_CycleStop: true }
+      - until: { plc1.M_CycleStopping: true }
+        timeout_ms: 1000
+      - set: { plc1.M_CycleStop: false }
       - until: { plc1.M_CylAtExt: true }
         timeout_ms: 2000
       - until: { plc1.D_DoneCount: 1, plc1.M_StationRunning: false, plc1.D_State: 0 }
@@ -42,6 +47,78 @@ scenarios:
           plc1.X_CylRetLs: true
           plc1.M_MachineRunning: false
           plc1.M_StationFault: false
+  - name: 連續循環
+    steps:
+      - set:
+          plc1.X_EstopOk: true
+          plc1.M_Reset: false
+          plc1.M_Start: false
+          plc1.M_Stop: false
+          plc1.M_CycleStop: false
+          plc1.M_Pause: false
+          plc1.M_Home: false
+          plc1.M_Manual: false
+          plc1.M_CylManExt: false
+          plc1.M_CylManRet: false
+          plc1.D_CylExtTime: 3000
+          plc1.D_CylRetTime: 3000
+      - delay_ms: 100
+      - set: { plc1.M_Reset: true }
+      - until: { plc1.M_EstopAlarm: false, plc1.M_StationFault: false, plc1.D_State: 0 }
+        timeout_ms: 1000
+      - set: { plc1.M_Reset: false }
+      - until: { plc1.M_StationAtHome: true }
+        timeout_ms: 1000
+      - set: { plc1.M_Start: true }
+      - until: { plc1.Y_CylExt: true, plc1.D_State: 2 }
+        timeout_ms: 1000
+      - set: { plc1.M_Start: false }
+      - until: { plc1.D_DoneCount: 3 }
+        timeout_ms: 8000
+      # 等下一個循環開始再按，避免剛好在兩個循環之間就直接停下
+      - until: { plc1.Y_CylExt: true, plc1.D_State: 2 }
+        timeout_ms: 1000
+      - set: { plc1.M_CycleStop: true }
+      - until: { plc1.M_CycleStopping: true }
+        timeout_ms: 1000
+      - set: { plc1.M_CycleStop: false }
+      - until: { plc1.D_DoneCount: 4, plc1.D_State: 0 }
+        timeout_ms: 4000
+      - delay_ms: 1000
+      - expect: { plc1.D_DoneCount: 4, plc1.Y_CylExt: false, plc1.M_CycleStopping: false }
+  - name: 立即停止
+    steps:
+      - set:
+          plc1.X_EstopOk: true
+          plc1.M_Reset: false
+          plc1.M_Start: false
+          plc1.M_Stop: false
+          plc1.M_CycleStop: false
+          plc1.M_Pause: false
+          plc1.M_Home: false
+          plc1.M_Manual: false
+          plc1.M_CylManExt: false
+          plc1.M_CylManRet: false
+          plc1.D_CylExtTime: 3000
+          plc1.D_CylRetTime: 3000
+      - delay_ms: 100
+      - set: { plc1.M_Reset: true }
+      - until: { plc1.M_EstopAlarm: false, plc1.M_StationFault: false, plc1.D_State: 0 }
+        timeout_ms: 1000
+      - set: { plc1.M_Reset: false }
+      - until: { plc1.M_StationAtHome: true }
+        timeout_ms: 1000
+      - set: { plc1.M_Start: true }
+      - until: { plc1.Y_CylExt: true, plc1.D_State: 2 }
+        timeout_ms: 1000
+      - set: { plc1.M_Start: false }
+      - delay_ms: 300
+      - set: { plc1.M_Stop: true }
+      - until: { plc1.Y_CylExt: false, plc1.Y_CylRet: false, plc1.D_State: 0 }
+        timeout_ms: 500
+      - set: { plc1.M_Stop: false }
+      - delay_ms: 500
+      - expect: { plc1.D_State: 0, plc1.M_StationAtHome: false, plc1.D_DoneCount: 4, plc1.M_EstopAlarm: false }
   - name: 伸出感測器失效
     steps:
       - set:
@@ -49,6 +126,7 @@ scenarios:
           plc1.M_Reset: false
           plc1.M_Start: false
           plc1.M_Stop: false
+          plc1.M_CycleStop: false
           plc1.M_Pause: false
           plc1.M_Home: false
           plc1.M_Manual: false
@@ -84,6 +162,7 @@ scenarios:
           plc1.M_Reset: false
           plc1.M_Start: false
           plc1.M_Stop: false
+          plc1.M_CycleStop: false
           plc1.M_Pause: false
           plc1.M_Home: false
           plc1.M_Manual: false
@@ -130,6 +209,7 @@ scenarios:
           plc1.M_Reset: false
           plc1.M_Start: false
           plc1.M_Stop: false
+          plc1.M_CycleStop: false
           plc1.M_Pause: false
           plc1.M_Home: false
           plc1.M_Manual: false
@@ -161,5 +241,9 @@ scenarios:
       - until: { plc1.D_State: 2, plc1.Y_CylRet: true }
         timeout_ms: 1000
       - set: { plc1.M_Start: false }
+      - set: { plc1.M_CycleStop: true }
+      - until: { plc1.M_CycleStopping: true }
+        timeout_ms: 1000
+      - set: { plc1.M_CycleStop: false }
       - until: { plc1.M_StationAtHome: true, plc1.M_StationRunning: false, plc1.D_State: 0 }
         timeout_ms: 3000

@@ -20,7 +20,7 @@ TEST '急停警報鎖住，迴路恢復後按異常復歸才解除'
   ASSERT_FALSE(w.stn_cmd_reset);
 END_TEST
 
-TEST '在原點才能啟動，啟動指令只送一次，循環完成回停止'
+TEST '在原點才能啟動，連續循環直到循環停止'
   VAR w : wrap_fx_machine; END_VAR
   w(estop_ok := TRUE, man_start := TRUE);
   ASSERT_EQ(w.at_state, 0);
@@ -34,12 +34,35 @@ TEST '在原點才能啟動，啟動指令只送一次，循環完成回停止'
   ASSERT_FALSE(w.stn_cmd_start);
   ASSERT_EQ(w.at_state, 2);
   w(stn_at_running := FALSE);
+  ASSERT_EQ(w.at_state, 2);
+  ASSERT_TRUE(w.stn_cmd_start);
+  w(stn_at_running := TRUE, man_cycle_stop := TRUE);
+  ASSERT_EQ(w.at_state, 2);
+  ASSERT_TRUE(w.at_stopping);
+  w(man_cycle_stop := FALSE);
+  ASSERT_TRUE(w.at_stopping);
+  w(stn_at_running := FALSE);
   ASSERT_EQ(w.at_state, 0);
+  ASSERT_FALSE(w.stn_cmd_start);
+  ASSERT_FALSE(w.at_stopping);
   w();
   ASSERT_EQ(w.at_state, 0);
 END_TEST
 
-TEST '暫停後以啟動繼續，停止則中斷'
+TEST '暫停中要求循環停止，繼續後做完才停'
+  VAR w : wrap_fx_machine; END_VAR
+  w(estop_ok := TRUE, stn_at_home := TRUE, man_start := TRUE);
+  w(man_start := FALSE, stn_at_running := TRUE, man_pause := TRUE);
+  w(man_cycle_stop := TRUE);
+  ASSERT_EQ(w.at_state, 3);
+  ASSERT_TRUE(w.at_stopping);
+  w(man_cycle_stop := FALSE, man_start := TRUE);
+  ASSERT_EQ(w.at_state, 2);
+  w(stn_at_running := FALSE);
+  ASSERT_EQ(w.at_state, 0);
+END_TEST
+
+TEST '暫停後以啟動繼續，立即停止則中斷'
   VAR w : wrap_fx_machine; END_VAR
   w(estop_ok := TRUE, stn_at_home := TRUE, man_start := TRUE);
   w(man_start := FALSE, stn_at_running := TRUE, man_pause := TRUE);
@@ -74,8 +97,8 @@ TEST '只有停止時能進手動，手動時不能啟動'
   w(stn_at_running := TRUE, man_start := FALSE, man_manual := TRUE);
   ASSERT_EQ(w.at_state, 2);
   ASSERT_FALSE(w.stn_ena_man);
-  w(stn_at_running := FALSE);
-  w();
+  w(man_stop := TRUE, stn_at_running := FALSE);
+  w(man_stop := FALSE);
   ASSERT_EQ(w.at_state, 5);
   ASSERT_TRUE(w.stn_ena_man);
   ASSERT_FALSE(w.stn_ena_run);

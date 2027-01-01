@@ -13,6 +13,7 @@ fx_machine,IN,estop_ok,BOOL,,否
 fx_machine,INOUT,ctrl,ST_fx_machine,,否
 fx_machine,INOUT,stn,ST_fx_station,,否
 fx_machine,VAR,state,INT,,否
+fx_machine,VAR,stop_req,BOOL,,否
 fx_machine,VAR,start_prev,BOOL,,否
 fx_machine,VAR,pause_prev,BOOL,,否
 fx_machine,VAR,home_prev,BOOL,,否

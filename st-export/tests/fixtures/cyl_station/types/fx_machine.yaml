@@ -7,13 +7,15 @@ field:
     estop_ok: { type: bool }
 ctrl:
   man_start: { label: 啟動 }
-  man_stop: { label: 停止 }
+  man_stop: { label: 立即停止 }
+  man_cycle_stop: { label: 循環停止 }
   man_pause: { label: 暫停 }
   man_home: { label: 原點復歸 }
   man_reset: { label: 異常復歸 }
   man_manual: { label: 手動模式 }
   at_state: { type: int16 }
   at_running: {}
+  at_stopping: {}
   error_estop: { message: 緊急停止 }
 parts:
   stn: fx_station

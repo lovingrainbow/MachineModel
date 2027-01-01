@@ -2,7 +2,7 @@
 (* 整包測試。各 Unit 的呼叫順序不屬於約定，所以輸入改變後掃描三次才斷言。 *)
 (* 急停警報會鎖住（PLC 上電時也是），所以每個情境先軟體復歸一次。 *)
 
-TEST '整包：啟動一個完整循環'
+TEST '整包：啟動後以循環停止做完一個循環'
   VAR m : machine_logic; i : INT; END_VAR
   m(plc1_X_EstopOk := TRUE, plc1_X_CylRetLs := TRUE, plc1_D_CylExtTime := 1000, plc1_D_CylRetTime := 1000);
   m(); m(); m();
@@ -17,13 +17,14 @@ TEST '整包：啟動一個完整循環'
   ASSERT_TRUE(m.plc1_Y_CylExt);
   ASSERT_TRUE(m.plc1_M_StationRunning);
   ASSERT_TRUE(m.plc1_M_MachineRunning);
-  m(plc1_M_Start := FALSE, plc1_X_CylRetLs := FALSE, plc1_X_CylExtLs := TRUE);
+  m(plc1_M_Start := FALSE, plc1_M_CycleStop := TRUE, plc1_X_CylRetLs := FALSE, plc1_X_CylExtLs := TRUE);
   m(); m();
   ASSERT_TRUE(m.plc1_M_CylAtExt);
   ASSERT_FALSE(m.plc1_Y_CylExt);
   ASSERT_TRUE(m.plc1_Y_CylRet);
-  m(plc1_X_CylExtLs := FALSE, plc1_X_CylRetLs := TRUE);
-  m(); m();
+  ASSERT_TRUE(m.plc1_M_CycleStopping);
+  m(plc1_M_CycleStop := FALSE, plc1_X_CylExtLs := FALSE, plc1_X_CylRetLs := TRUE);
+  m(); m(); m();
   ASSERT_FALSE(m.plc1_Y_CylRet);
   ASSERT_FALSE(m.plc1_M_StationRunning);
   ASSERT_FALSE(m.plc1_M_MachineRunning);

@@ -16,7 +16,9 @@ ST_fx_cylinder,par_ext_time,INT
 ST_fx_cylinder,par_ret_time,INT
 ST_fx_machine,at_running,BOOL
 ST_fx_machine,at_state,INT
+ST_fx_machine,at_stopping,BOOL
 ST_fx_machine,error_estop,BOOL
+ST_fx_machine,man_cycle_stop,BOOL
 ST_fx_machine,man_home,BOOL
 ST_fx_machine,man_manual,BOOL
 ST_fx_machine,man_pause,BOOL

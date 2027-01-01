@@ -10,6 +10,8 @@ plc1_M_EstopAlarm,BOOL,M2,plc1.M_EstopAlarm
 plc1_M_Pause,BOOL,M3,plc1.M_Pause
 plc1_M_Home,BOOL,M4,plc1.M_Home
 plc1_M_Manual,BOOL,M5,plc1.M_Manual
+plc1_M_CycleStop,BOOL,M6,plc1.M_CycleStop
+plc1_M_CycleStopping,BOOL,M7,plc1.M_CycleStopping
 plc1_M_Start,BOOL,M10,plc1.M_Start
 plc1_M_Stop,BOOL,M11,plc1.M_Stop
 plc1_M_StationRunning,BOOL,M12,plc1.M_StationRunning

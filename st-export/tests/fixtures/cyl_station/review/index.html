@@ -49,7 +49,7 @@
 <table>
   <tr><th>情境</th><th>做什麼</th><th>通過標準</th></tr>
   <tr>
-    <td>單次循環</td>
+    <td>循環停止、連續循環</td>
     <td>啟動 → 等伸出 → 等完成計數 +1 → 回到縮回到位</td>
     <td>先軟體復歸；閥 1 s 內動作、循環完成 5 s 內；完成後伸出／縮回輸出皆 OFF、無站故障</td>
   </tr>
@@ -57,6 +57,11 @@
     <td>伸出感測器失效</td>
     <td>強制 lim_ext = false，啟動，伸出後應報警</td>
     <td>5 s 內 <code>M_CylErrExt</code> 與 <code>M_StationFault</code> 成立；輸出 OFF；解除強制、復歸後報警清除</td>
+  </tr>
+  <tr>
+    <td>立即停止</td>
+    <td>伸出途中按立即停止</td>
+    <td>0.5 s 內關閥、不計數、無警報；不會自動續跑</td>
   </tr>
   <tr>
     <td>緊急停止、軟體復歸、原點復歸</td>
@@ -79,7 +84,7 @@
 <table>
   <tr><th>項目</th><th>草稿內容</th><th>確認</th></tr>
   <tr><td>伸出行程時間</td><td>1000 ms（<code>sim/fx_cylinder.yaml</code> 的 <code>after_ms</code> 可改）</td><td>已決定（2027-01-01）<label hidden><input type="checkbox" data-k="stroke" checked></label></td></tr>
-  <tr><td>情境 1～4 與 never</td><td>見第 2 節</td><td><label><input type="checkbox" data-k="scenarios"> 同意</label></td></tr>
+  <tr><td>全部情境與 never</td><td>見第 2 節</td><td><label><input type="checkbox" data-k="scenarios"> 同意</label></td></tr>
   <tr><td>通過時限（1 s／2 s／5 s／3 s／0.5 s，逾時警報 5 s）</td><td>見第 2 節</td><td><label><input type="checkbox" data-k="timeouts"> 同意</label></td></tr>
   <tr><td>夾具只在 softPLC（STruC++）驗證，不代表實機</td><td>—</td><td><label><input type="checkbox" data-k="scope"> 同意</label></td></tr>
 </table>

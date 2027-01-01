@@ -8,6 +8,7 @@ VAR_IN_OUT
 END_VAR
 VAR
     state : INT;         // 0 停止、1 原點復歸、2 自動、3 暫停、4 異常、5 手動
+    stop_req : BOOL;     // 已要求循環停止，等本次循環完成
     start_prev : BOOL;
     pause_prev : BOOL;
     home_prev : BOOL;
@@ -62,10 +63,15 @@ ELSIF state = 1 THEN
         state := 0;
     END_IF;
 ELSIF state = 2 THEN
-    IF NOT stn.at_running THEN
-        state := 0;
-    ELSIF pause_edge THEN
+    IF pause_edge THEN
         state := 3;
+    ELSIF NOT stn.at_running THEN
+        // 一次循環完成：有循環停止要求就停，否則接著下一次循環。
+        IF stop_req OR ctrl.man_cycle_stop THEN
+            state := 0;
+        ELSE
+            stn.cmd_start := TRUE;
+        END_IF;
     END_IF;
 ELSIF state = 3 THEN
     IF start_edge THEN
@@ -73,10 +79,14 @@ ELSIF state = 3 THEN
     END_IF;
 END_IF;
 
+// 循環停止要求保持到停下為止；暫停中也可以要求，繼續後做完該次循環才停。
+stop_req := (stop_req OR ctrl.man_cycle_stop) AND (state = 2 OR state = 3);
+
 stn.ena_run := state = 1 OR state = 2 OR state = 3;
 stn.ena_man := state = 5;
 stn.cmd_home := state = 1;
 stn.cmd_hold := state = 3;
 ctrl.at_state := state;
 ctrl.at_running := state = 2;
+ctrl.at_stopping := stop_req;
 END_FUNCTION_BLOCK

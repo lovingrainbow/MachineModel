@@ -55,6 +55,7 @@ pub struct FakePlc {
     /// 啟動、暫停、原點復歸、異常復歸的前次值
     prev: [bool; 4],
     estop_alarm: bool,
+    stop_req: bool,
     step: i32,
     error_ext: bool,
     error_ret: bool,
@@ -98,6 +99,7 @@ impl FakePlc {
         let estop_ok = self.bit("X_EstopOk") || self.ignore_estop;
         let stopped = self.bit("M_Stop");
         let manual = self.bit("M_Manual");
+        let cycle_stop = self.bit("M_CycleStop");
         let level = ["M_Start", "M_Pause", "M_Home", "M_Reset"].map(|id| self.bit(id));
         let [start, pause, home, reset] = std::array::from_fn(|i| level[i] && !self.prev[i]);
         self.prev = level;
@@ -117,11 +119,16 @@ impl FakePlc {
                 2
             }
             1 if self.at_ret => 0,
-            2 if self.step == 0 => 0,
             2 if pause => 3,
+            2 if self.step == 0 && (self.stop_req || cycle_stop) => 0,
+            2 if self.step == 0 => {
+                cmd_start = true;
+                2
+            }
             3 if start => 2,
             same => same,
         };
+        self.stop_req = (self.stop_req || cycle_stop) && matches!(self.state, 2 | 3);
         let ena_run = (1..=3).contains(&self.state);
         let ena_man = self.state == 5;
         // fx_station
@@ -187,6 +194,7 @@ impl FakePlc {
         self.put("M_StationAtHome", Value::Bool(self.at_ret));
         self.put("M_MachineRunning", Value::Bool(self.state == 2));
         self.put("M_EstopAlarm", Value::Bool(self.estop_alarm));
+        self.put("M_CycleStopping", Value::Bool(self.stop_req));
         self.put("D_State", Value::Int(self.state));
     }
 }
