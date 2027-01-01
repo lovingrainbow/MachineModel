@@ -570,6 +570,110 @@ impl ProjectModel {
         })
     }
 
+    /// 將專案寫入指定的磁碟路徑，並同步儲存所有自訂 Unit 類型至同層 types/ 目錄。
+    /// 回傳正規化的絕對路徑。
+    pub fn save_to_disk(&self, machine_yaml_path: &str) -> Result<std::path::PathBuf, String> {
+        let p = std::path::Path::new(machine_yaml_path);
+        let parent = p.parent().unwrap_or(std::path::Path::new("."));
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("建立專案目錄 `{}` 失敗：{}", parent.display(), e))?;
+        }
+
+        let yaml_content = self.to_yaml_string();
+        std::fs::write(p, yaml_content)
+            .map_err(|e| format!("寫入專案檔案 `{}` 失敗：{}", p.display(), e))?;
+
+        // 同步寫入自訂 Unit 類型至 <parent>/types/<type_id>.yaml
+        if !self.custom_type_sources.is_empty() {
+            let types_dir = if parent.as_os_str().is_empty() {
+                std::path::PathBuf::from("types")
+            } else {
+                parent.join("types")
+            };
+            std::fs::create_dir_all(&types_dir)
+                .map_err(|e| format!("建立 types 目錄 `{}` 失敗：{}", types_dir.display(), e))?;
+
+            for (source_name, yaml) in &self.custom_type_sources {
+                let file_name = if source_name.ends_with(".yaml") {
+                    source_name.clone()
+                } else {
+                    format!("{}.yaml", source_name)
+                };
+                let file_path = types_dir.join(file_name);
+                std::fs::write(&file_path, yaml)
+                    .map_err(|e| format!("寫入自訂類型 `{}` 失敗：{}", file_path.display(), e))?;
+            }
+        }
+
+        let abs_path = std::fs::canonicalize(p).unwrap_or_else(|_| {
+            std::env::current_dir()
+                .unwrap_or_default()
+                .join(machine_yaml_path)
+        });
+        Ok(abs_path)
+    }
+
+    /// 從磁碟路徑載入專案，自動讀取同層目錄下的 types/*.yaml 自訂類型並合併。
+    pub fn load_from_disk(machine_yaml_path: &str) -> Result<Self, Vec<Diagnostic>> {
+        let p = std::path::Path::new(machine_yaml_path);
+        let content = std::fs::read_to_string(p).map_err(|e| {
+            vec![Diagnostic::error(
+                "IO",
+                machine_yaml_path,
+                format!("讀取檔案失敗：{}", e),
+            )]
+        })?;
+
+        // 檢查同層是否有 types/ 目錄
+        let parent = p.parent().unwrap_or(std::path::Path::new("."));
+        let types_dir = if parent.as_os_str().is_empty() {
+            std::path::PathBuf::from("types")
+        } else {
+            parent.join("types")
+        };
+
+        let mut custom_type_sources = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(&types_dir) {
+            let mut files: Vec<std::path::PathBuf> = entries
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|path| {
+                    path.extension()
+                        .and_then(|s| s.to_str())
+                        .is_some_and(|ext| ext == "yaml" || ext == "yml")
+                })
+                .collect();
+            files.sort();
+
+            for f in files {
+                if let Ok(text) = std::fs::read_to_string(&f) {
+                    let name = f
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("custom.yaml")
+                        .to_string();
+                    custom_type_sources.push((name, text));
+                }
+            }
+        }
+
+        // 以標準庫疊加讀取到的自訂類型
+        let catalog = if custom_type_sources.is_empty() {
+            UnitCatalog::standard()
+        } else {
+            let sources_refs: Vec<(&str, &str)> = custom_type_sources
+                .iter()
+                .map(|(s, y)| (s.as_str(), y.as_str()))
+                .collect();
+            let (merged, _diags) = UnitCatalog::standard().with_local(&sources_refs)?;
+            merged
+        };
+
+        let mut project = Self::from_yaml_str(&content, catalog)?;
+        project.custom_type_sources = custom_type_sources;
+        Ok(project)
+    }
+
     /// 執行實時驗證並回傳 (診斷結果, YAML 文字)。
     pub fn validate(&self) -> (Result<Checked, Vec<Diagnostic>>, String) {
         let yaml = self.to_yaml_string();
@@ -600,6 +704,34 @@ impl ProjectModel {
             type_version,
             bind,
         });
+    }
+
+    /// 複製指定 Unit，產生唯一的新 ID 並複製所有型別與綁定設定。
+    pub fn clone_unit(&mut self, source_id: &str) -> Result<String, String> {
+        let source = self
+            .units
+            .iter()
+            .find(|u| u.id == source_id)
+            .cloned()
+            .ok_or_else(|| format!("找不到 Unit `{}`", source_id))?;
+
+        // 產生不重複的目標 ID（例如 cyl1 -> cyl1_copy, cyl1_copy2...）
+        let base_id = format!("{}_copy", source_id);
+        let mut new_id = base_id.clone();
+        let mut counter = 2;
+        while self.units.iter().any(|u| u.id == new_id) {
+            new_id = format!("{}{}", base_id, counter);
+            counter += 1;
+        }
+
+        self.units.push(UnitConfig {
+            id: new_id.clone(),
+            ty: source.ty,
+            type_version: source.type_version,
+            bind: source.bind,
+        });
+
+        Ok(new_id)
     }
 
     /// 刪除 Unit，並自動清除其他 Unit 中引用此 Unit 的 part 綁定。
@@ -704,6 +836,50 @@ impl ProjectModel {
         }
     }
 
+    /// 新增 PLC 站點
+    pub fn add_plc(&mut self, id: String, family: Family) -> Result<(), String> {
+        if !machine_model::schema::is_valid_plc_id(&id) {
+            return Err("PLC ID 格式不符，必須為 plc<N>（如 plc1, plc2）".to_string());
+        }
+        if self.plcs.iter().any(|p| p.id == id) {
+            return Err(format!("PLC ID `{}` 已存在，不可重複", id));
+        }
+        self.plcs.push(PlcConfig {
+            id,
+            family,
+            online: true,
+        });
+        Ok(())
+    }
+
+    /// 取得下一個未使用的可用 PLC ID（例如 plc1, plc2, ...）
+    pub fn next_available_plc_id(&self) -> String {
+        let mut idx = 1;
+        loop {
+            let candidate = format!("plc{}", idx);
+            if !self.plcs.iter().any(|p| p.id == candidate) {
+                return candidate;
+            }
+            idx += 1;
+        }
+    }
+
+    /// 刪除指定 PLC 站點
+    pub fn delete_plc(&mut self, id: &str) -> Result<(), String> {
+        if self.plcs.len() <= 1 {
+            return Err("機台至少必須保留一台 PLC".to_string());
+        }
+        let prefix = format!("{}.", id);
+        if self.tags.iter().any(|t| t.id.starts_with(&prefix)) {
+            return Err(format!(
+                "尚有 Tag 屬於 PLC `{}`，請先更名或刪除相關點位後再移除此 PLC",
+                id
+            ));
+        }
+        self.plcs.retain(|p| p.id != id);
+        Ok(())
+    }
+
     /// 載入自訂 Unit Type YAML。
     pub fn load_custom_type(
         &mut self,
@@ -719,6 +895,43 @@ impl ProjectModel {
     /// 判斷指定類型是否為核心內嵌之標準類型
     pub fn is_standard_type(&self, id: &str) -> bool {
         UnitCatalog::standard().get(id).is_some()
+    }
+
+    /// 判斷指定類型是否為已被本地自訂定義所覆蓋的標準類型
+    pub fn is_local_override(&self, id: &str) -> bool {
+        let alt = format!("{}.yaml", id);
+        self.is_standard_type(id)
+            && self
+                .custom_type_sources
+                .iter()
+                .any(|(s, _)| s == id || s == &alt)
+    }
+
+    /// 重設覆蓋的標準類型回原始內嵌定義
+    pub fn revert_standard_override(&mut self, type_id: &str) -> Result<(), String> {
+        let alt = format!("{}.yaml", type_id);
+        let pos = self
+            .custom_type_sources
+            .iter()
+            .position(|(s, _)| s == type_id || s == &alt)
+            .ok_or_else(|| format!("`{}` 未曾被本地覆蓋", type_id))?;
+        self.custom_type_sources.remove(pos);
+
+        let sources_refs: Vec<(&str, &str)> = self
+            .custom_type_sources
+            .iter()
+            .map(|(s, y)| (s.as_str(), y.as_str()))
+            .collect();
+        match UnitCatalog::standard().with_local(&sources_refs) {
+            Ok((new_catalog, _)) => {
+                self.catalog = new_catalog;
+                Ok(())
+            }
+            Err(diags) => {
+                let msgs: Vec<String> = diags.iter().map(|d| d.message.clone()).collect();
+                Err(msgs.join("; "))
+            }
+        }
     }
 
     /// 取得自訂類型的原始 YAML 文字
@@ -770,9 +983,49 @@ impl ProjectModel {
         Ok(diags)
     }
 
+    /// 新增或更新自訂 Unit 類型，並即時寫入磁碟 types/ 目錄（若提供 base_dir 或使用預設）。
+    pub fn save_custom_type_to_disk(
+        &mut self,
+        type_id: &str,
+        yaml_text: &str,
+        base_dir: Option<&std::path::Path>,
+    ) -> Result<std::path::PathBuf, Vec<Diagnostic>> {
+        // 先在記憶體中註冊並驗證規格
+        let _ = self.save_custom_type(type_id, yaml_text)?;
+
+        // 寫入磁碟
+        let dir = base_dir.unwrap_or(std::path::Path::new("."));
+        let types_dir = if dir.as_os_str().is_empty() {
+            std::path::PathBuf::from("types")
+        } else {
+            dir.join("types")
+        };
+
+        if let Err(e) = std::fs::create_dir_all(&types_dir) {
+            return Err(vec![Diagnostic::error(
+                "IO",
+                types_dir.display().to_string(),
+                format!("無法建立 types 目錄：{}", e),
+            )]);
+        }
+
+        let file_path = types_dir.join(format!("{}.yaml", type_id));
+        if let Err(e) = std::fs::write(&file_path, yaml_text) {
+            return Err(vec![Diagnostic::error(
+                "IO",
+                file_path.display().to_string(),
+                format!("無法寫入類型檔案：{}", e),
+            )]);
+        }
+
+        let abs_path = std::fs::canonicalize(&file_path)
+            .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default().join(&file_path));
+        Ok(abs_path)
+    }
+
     /// 刪除自訂 Unit 類型
     pub fn delete_custom_type(&mut self, type_id: &str) -> Result<(), String> {
-        if self.is_standard_type(type_id) {
+        if self.is_standard_type(type_id) && !self.is_local_override(type_id) {
             return Err("核心標準類型不可刪除".to_string());
         }
         let in_use = self.units_using_type(type_id);
@@ -805,6 +1058,28 @@ impl ProjectModel {
                 let msgs: Vec<String> = diags.iter().map(|d| d.message.clone()).collect();
                 Err(msgs.join("; "))
             }
+        }
+    }
+
+    /// 刪除自訂 Unit 類型，並一併移除磁碟 types/ 目錄中的實體檔案（若存在）。
+    pub fn delete_custom_type_from_disk(
+        &mut self,
+        type_id: &str,
+        base_dir: Option<&std::path::Path>,
+    ) -> Result<Option<std::path::PathBuf>, String> {
+        self.delete_custom_type(type_id)?;
+        let dir = base_dir.unwrap_or(std::path::Path::new("."));
+        let types_dir = if dir.as_os_str().is_empty() {
+            std::path::PathBuf::from("types")
+        } else {
+            dir.join("types")
+        };
+        let file_path = types_dir.join(format!("{}.yaml", type_id));
+        if file_path.exists() {
+            let _ = std::fs::remove_file(&file_path);
+            Ok(Some(file_path))
+        } else {
+            Ok(None)
         }
     }
 
@@ -863,16 +1138,30 @@ impl ProjectModel {
 }
 
 pub fn escape_yaml_str(s: &str) -> String {
-    if s.contains(':')
-        || s.contains('#')
-        || s.contains('{')
-        || s.contains('}')
-        || s.contains('[')
-        || s.contains(']')
-        || s.contains(',')
-        || s.contains('\n')
-    {
-        serde_json::to_string(s).unwrap_or_else(|_| s.to_string())
+    // 凡含有非 ASCII（中文字等）、空白、引號、冒號（半形/全形）、逗號（半形/全形）、
+    // 花括號、方括號、井字號、換行等符號，一律透過 serde_json::to_string 加上標準引號轉義
+    let needs_escape = s.is_empty()
+        || !s.is_ascii()
+        || s.chars().any(|c| {
+            c.is_whitespace()
+                || c == ':'
+                || c == '：'
+                || c == ','
+                || c == '，'
+                || c == '#'
+                || c == '{'
+                || c == '}'
+                || c == '['
+                || c == ']'
+                || c == '"'
+                || c == '\''
+                || c == '\n'
+                || c == '\r'
+                || c == '\\'
+        });
+
+    if needs_escape {
+        serde_json::to_string(s).unwrap_or_else(|_| format!("\"{}\"", s))
     } else {
         s.to_string()
     }

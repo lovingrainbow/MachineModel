@@ -412,6 +412,19 @@ impl TypeEditorModalState {
         self.save_error = None;
     }
 
+    /// 以原 ID 開啟編輯，作為專案本地對標準類型的覆蓋 (Local Override)
+    pub fn open_override(&mut self, ut: &UnitType) {
+        self.is_open = true;
+        self.is_new = false;
+        self.original_id = ut.id.clone();
+        let draft = UnitTypeDraft::from_unit_type(ut);
+        self.draft = draft;
+        self.raw_yaml = self.draft.to_yaml_string();
+        self.current_tab = TypeEditTab::VisualForm;
+        self.validation_errors = Vec::new();
+        self.save_error = None;
+    }
+
     /// 同步視覺表單至 YAML 字串
     pub fn sync_form_to_yaml(&mut self) {
         self.raw_yaml = self.draft.to_yaml_string();

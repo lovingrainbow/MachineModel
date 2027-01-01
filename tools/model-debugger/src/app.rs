@@ -5,7 +5,7 @@ use machine_model::Checked;
 use machine_model::diag::{Diagnostic, Severity};
 use machine_model::family::Family;
 use machine_model::naming::{self, Prefix};
-use machine_model::schema::{Polarity, Scalar};
+use machine_model::schema::{Polarity, Scalar, Scan};
 
 use crate::io_import::{
     generate_inovance_easy_preset, generate_mitsubishi_preset, parse_delimited, parse_yaml_tags,
@@ -39,6 +39,14 @@ pub enum ImportMethod {
     Delimited,
     YamlBlock,
     Preset,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingAction {
+    NewProject,
+    OpenFile,
+    CloseProject,
+    ExitApp,
 }
 
 pub struct ModelDebuggerApp {
@@ -104,6 +112,12 @@ pub struct ModelDebuggerApp {
     pub show_tag_edit_modal: bool,
     pub editing_tag: Option<TagConfig>,
 
+    // PLC Management
+    pub show_manage_plcs_modal: bool,
+    pub new_plc_id: String,
+    pub new_plc_family: Family,
+    pub manage_plcs_error: Option<String>,
+
     // File Management
     pub current_file_path: Option<String>,
     pub show_new_project_modal: bool,
@@ -125,11 +139,19 @@ pub struct ModelDebuggerApp {
 
     // Toast Notification
     pub toast: Option<(String, Color32, Instant)>,
+
+    // Unsaved Changes & Pending Action State
+    pub saved_yaml_snapshot: String,
+    pub saved_custom_type_sources: Vec<(String, String)>,
+    pub show_unsaved_changes_modal: bool,
+    pub pending_action: Option<PendingAction>,
 }
 
 impl Default for ModelDebuggerApp {
     fn default() -> Self {
         let project = ProjectModel::demo();
+        let saved_yaml_snapshot = project.to_yaml_string();
+        let saved_custom_type_sources = project.custom_type_sources.clone();
         let (validation_result, yaml_text_cache) = project.validate();
         let yaml_dump_cache = match &validation_result {
             Ok(c) => serde_yaml_ng::to_string(&c.resolved).unwrap_or_default(),
@@ -192,6 +214,11 @@ impl Default for ModelDebuggerApp {
             show_tag_edit_modal: false,
             editing_tag: None,
 
+            show_manage_plcs_modal: false,
+            new_plc_id: "plc2".to_string(),
+            new_plc_family: Family::MelsecMcBinary,
+            manage_plcs_error: None,
+
             current_file_path: None,
             show_new_project_modal: false,
             new_project_machine_id: "machine_01".to_string(),
@@ -210,6 +237,11 @@ impl Default for ModelDebuggerApp {
             ui_scale: 1.15,
 
             toast: None,
+
+            saved_yaml_snapshot,
+            saved_custom_type_sources,
+            show_unsaved_changes_modal: false,
+            pending_action: None,
         }
     }
 }
@@ -226,28 +258,81 @@ impl ModelDebuggerApp {
         self.validation_result = res;
     }
 
-    /// 直接儲存目前專案至目前檔案路徑，若無檔案路徑則開啟「另存新檔」彈窗。
-    pub fn save_current_project(&mut self) {
-        if let Some(ref path) = self.current_file_path.clone() {
-            if let Some(parent) = std::path::Path::new(path)
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-            {
-                let _ = std::fs::create_dir_all(parent);
+    /// 檢查目前專案是否有尚未儲存的變更
+    pub fn is_dirty(&self) -> bool {
+        self.project.to_yaml_string() != self.saved_yaml_snapshot
+            || self.project.custom_type_sources != self.saved_custom_type_sources
+    }
+
+    /// 標記目前狀態為已儲存（無未存檔變更）
+    pub fn mark_clean(&mut self) {
+        self.saved_yaml_snapshot = self.project.to_yaml_string();
+        self.saved_custom_type_sources = self.project.custom_type_sources.clone();
+    }
+
+    /// 請求執行可能離開或替換目前專案的動作（若有未儲存變更則彈窗確認）
+    pub fn request_action(&mut self, action: PendingAction, ctx: &egui::Context) {
+        if self.is_dirty() {
+            self.pending_action = Some(action);
+            self.show_unsaved_changes_modal = true;
+        } else {
+            self.execute_pending_action(action, ctx);
+        }
+    }
+
+    /// 執行指定動作
+    pub fn execute_pending_action(&mut self, action: PendingAction, ctx: &egui::Context) {
+        match action {
+            PendingAction::CloseProject => {
+                let default_proj =
+                    ProjectModel::new_empty("machine_01", None, Family::InovanceEasyTcp);
+                self.project = default_proj;
+                self.current_file_path = None;
+                self.selected_unit_id = None;
+                self.trigger_validation();
+                self.mark_clean();
+                self.set_toast("已關閉專案並重設為初始狀態", Color32::LIGHT_GRAY);
             }
-            let yaml_content = self.project.to_yaml_string();
-            match std::fs::write(path, yaml_content) {
-                Ok(()) => {
-                    self.set_toast(format!("已成功儲存至 `{}`", path), Color32::LIGHT_GREEN);
+            PendingAction::NewProject => {
+                self.new_project_machine_id = "machine_01".to_string();
+                self.new_project_title = "新機台專案".to_string();
+                self.new_project_family = Family::InovanceEasyTcp;
+                self.new_project_template_is_demo = false;
+                self.show_new_project_modal = true;
+            }
+            PendingAction::OpenFile => {
+                self.open_file_error = None;
+                self.show_open_file_modal = true;
+            }
+            PendingAction::ExitApp => {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+    }
+
+    /// 直接儲存目前專案至目前檔案路徑，若無檔案路徑則開啟「另存新檔」彈窗。
+    /// 回傳值表示是否成功寫入現有檔案（若開啟另存彈窗則回傳 false 等待使用者確認）。
+    pub fn save_current_project(&mut self) -> bool {
+        if let Some(ref path) = self.current_file_path.clone() {
+            match self.project.save_to_disk(path) {
+                Ok(abs_path) => {
+                    self.mark_clean();
+                    self.set_toast(
+                        format!("專案已成功儲存至：{}", abs_path.display()),
+                        Color32::LIGHT_GREEN,
+                    );
+                    true
                 }
                 Err(e) => {
                     self.set_toast(format!("儲存失敗：{}", e), Color32::LIGHT_RED);
+                    false
                 }
             }
         } else {
             self.save_as_path_input = format!("{}.yaml", self.project.machine_id);
             self.save_as_error = None;
             self.show_save_as_modal = true;
+            false
         }
     }
 
@@ -282,6 +367,12 @@ impl ModelDebuggerApp {
 
 impl eframe::App for ModelDebuggerApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if ctx.input(|i| i.viewport().close_requested()) && self.is_dirty() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.pending_action = Some(PendingAction::ExitApp);
+            self.show_unsaved_changes_modal = true;
+        }
+
         ctx.set_zoom_factor(self.ui_scale);
         self.render_top_panel(ctx);
         self.render_bottom_diagnostics(ctx);
@@ -313,17 +404,29 @@ impl ModelDebuggerApp {
                     );
 
                     // 檔案狀態標記
+                    let is_dirty = self.is_dirty();
+                    let dirty_indicator = if is_dirty { " ● [未儲存]" } else { "" };
+                    let status_color = if is_dirty {
+                        Color32::from_rgb(255, 180, 80)
+                    } else {
+                        Color32::from_rgb(140, 220, 160)
+                    };
+
                     if let Some(ref path) = self.current_file_path {
                         ui.label(
-                            RichText::new(format!("📄 {}", path))
-                                .color(Color32::from_rgb(140, 220, 160))
+                            RichText::new(format!("📄 {}{}", path, dirty_indicator))
+                                .color(status_color)
                                 .monospace()
                                 .small(),
                         );
                     } else {
                         ui.label(
-                            RichText::new("📄 [未存檔新專案]")
-                                .color(Color32::KHAKI)
+                            RichText::new(format!("📄 [未存檔新專案]{}", dirty_indicator))
+                                .color(if is_dirty {
+                                    Color32::from_rgb(255, 180, 80)
+                                } else {
+                                    Color32::KHAKI
+                                })
                                 .small(),
                         );
                     }
@@ -416,17 +519,24 @@ impl ModelDebuggerApp {
                             )
                             .clicked()
                         {
-                            self.show_open_file_modal = true;
-                            self.open_file_error = None;
+                            self.request_action(PendingAction::OpenFile, ctx);
                         }
 
                         if ui
                             .button(RichText::new("📄 新增專案").strong().color(Color32::WHITE))
                             .clicked()
                         {
-                            self.new_project_machine_id = "machine_01".to_string();
-                            self.new_project_title = "新機台專案".to_string();
-                            self.show_new_project_modal = true;
+                            self.request_action(PendingAction::NewProject, ctx);
+                        }
+
+                        if ui
+                            .button(
+                                RichText::new("❌ 關閉專案")
+                                    .color(Color32::from_rgb(255, 140, 140)),
+                            )
+                            .clicked()
+                        {
+                            self.request_action(PendingAction::CloseProject, ctx);
                         }
                     });
                 });
@@ -469,21 +579,41 @@ impl ModelDebuggerApp {
 
                     ui.separator();
 
-                    if let Some(first_plc) = self.project.plcs.first_mut() {
-                        ui.label(RichText::new(format!("PLC ({}):", first_plc.id)).strong());
-                        let current_family = first_plc.family;
-                        egui::ComboBox::from_id_salt("plc_family_combo")
-                            .selected_text(current_family.as_str())
-                            .show_ui(ui, |ui| {
-                                for &f in Family::ALL {
-                                    if ui
-                                        .selectable_value(&mut first_plc.family, f, f.as_str())
-                                        .clicked()
-                                    {
-                                        // changed
+                    if self.project.plcs.len() == 1 {
+                        if let Some(first_plc) = self.project.plcs.first_mut() {
+                            ui.label(RichText::new(format!("PLC ({}):", first_plc.id)).strong());
+                            let current_family = first_plc.family;
+                            let mut fam_changed = false;
+                            egui::ComboBox::from_id_salt("plc_family_combo")
+                                .selected_text(current_family.as_str())
+                                .show_ui(ui, |ui| {
+                                    for &f in Family::ALL {
+                                        if ui
+                                            .selectable_value(&mut first_plc.family, f, f.as_str())
+                                            .clicked()
+                                        {
+                                            fam_changed = true;
+                                        }
                                     }
-                                }
-                            });
+                                });
+                            if fam_changed {
+                                self.trigger_validation();
+                            }
+                        }
+                    } else {
+                        ui.label(
+                            RichText::new(format!("PLC (共 {} 台):", self.project.plcs.len()))
+                                .strong(),
+                        );
+                    }
+
+                    if ui
+                        .button(RichText::new("⚙️ 管理 PLC...").color(Color32::LIGHT_BLUE))
+                        .clicked()
+                    {
+                        self.new_plc_id = self.project.next_available_plc_id();
+                        self.manage_plcs_error = None;
+                        self.show_manage_plcs_modal = true;
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -760,6 +890,29 @@ impl ModelDebuggerApp {
                     }
 
                     let has_sel = self.selected_unit_id.is_some();
+                    let clone_clicked = ui
+                        .add_enabled(
+                            has_sel,
+                            egui::Button::new(
+                                RichText::new("📑 複製").color(Color32::from_rgb(180, 230, 255)),
+                            ),
+                        )
+                        .clicked();
+                    if let Some(sel) = self.selected_unit_id.clone().filter(|_| clone_clicked) {
+                        match self.project.clone_unit(&sel) {
+                            Ok(new_id) => {
+                                self.selected_unit_id = Some(new_id.clone());
+                                self.trigger_validation();
+                                self.set_toast(
+                                    format!("已複製 Unit `{}` 為 `{}`", sel, new_id),
+                                    Color32::LIGHT_GREEN,
+                                );
+                            }
+                            Err(e) => {
+                                self.set_toast(format!("複製失敗：{}", e), Color32::RED);
+                            }
+                        }
+                    }
                     let rename_clicked = ui
                         .add_enabled(
                             has_sel,
@@ -1415,34 +1568,68 @@ impl ModelDebuggerApp {
             self.trigger_validation();
         }
 
-        // 6. 快速建立並綁定 Tag 按鈕
-        if ui
-            .button(RichText::new("⚡ 快速建立 Tag").color(Color32::LIGHT_BLUE))
-            .clicked()
-        {
-            let plc_id = self
-                .project
-                .plcs
-                .first()
-                .map(|p| p.id.as_str())
-                .unwrap_or("plc1");
-            let next_addr = self.project.next_available_address(rec_prefix);
-            let suggested_id = format!("{}.{}_{}_{}", plc_id, rec_prefix, unit_id, slot_name);
+        // 6. 操作按鈕：快速建立並綁定 Tag，以及針對警報腳位的快捷編輯按鈕
+        ui.horizontal(|ui| {
+            if ui
+                .button(RichText::new("⚡ 快速建立 Tag").color(Color32::LIGHT_BLUE))
+                .clicked()
+            {
+                let plc_id = self
+                    .project
+                    .plcs
+                    .first()
+                    .map(|p| p.id.as_str())
+                    .unwrap_or("plc1");
+                let next_addr = self.project.next_available_address(rec_prefix);
+                let suggested_id = format!("{}.{}_{}_{}", plc_id, rec_prefix, unit_id, slot_name);
 
-            self.quick_tag_unit_id = unit_id.to_string();
-            self.quick_tag_slot_name = slot_name.to_string();
-            self.quick_tag_id = suggested_id;
-            self.quick_tag_address = next_addr;
-            self.quick_tag_type = if type_str.contains("int") {
-                "int16".to_string()
-            } else if type_str.contains("float") {
-                "float32".to_string()
+                self.quick_tag_unit_id = unit_id.to_string();
+                self.quick_tag_slot_name = slot_name.to_string();
+                self.quick_tag_id = suggested_id;
+                self.quick_tag_address = next_addr;
+                self.quick_tag_type = if type_str.contains("int") {
+                    "int16".to_string()
+                } else if type_str.contains("float") {
+                    "float32".to_string()
+                } else {
+                    "bool".to_string()
+                };
+                self.quick_tag_label = label_hint.unwrap_or(slot_name).to_string();
+                self.show_quick_tag_modal = true;
+            }
+
+            let error_unit = if slot_name.starts_with("error_") {
+                self.project.units.iter().find(|u| u.id == unit_id)
             } else {
-                "bool".to_string()
+                None
             };
-            self.quick_tag_label = label_hint.unwrap_or(slot_name).to_string();
-            self.show_quick_tag_modal = true;
-        }
+            if let Some(u) = error_unit {
+                let ty_id = u.ty.clone();
+                if let Some(ut) = self.project.catalog.get(&ty_id).cloned() {
+                    let is_std = self.project.is_standard_type(&ty_id);
+                    let is_over = self.project.is_local_override(&ty_id);
+                    let btn_text = if is_std && !is_over {
+                        "✏️ 修改警報說明 (覆蓋標準)"
+                    } else {
+                        "✏️ 修改警報說明"
+                    };
+                    if ui
+                        .button(
+                            RichText::new(btn_text)
+                                .color(Color32::from_rgb(255, 180, 100))
+                                .small(),
+                        )
+                        .clicked()
+                    {
+                        if is_std && !is_over {
+                            self.type_editor_state.open_override(&ut);
+                        } else {
+                            self.type_editor_state.open_edit(&ut);
+                        }
+                    }
+                }
+            }
+        });
 
         ui.end_row();
     }
@@ -1601,7 +1788,7 @@ impl ModelDebuggerApp {
                 let mut tag_to_edit = None;
 
                 egui::Grid::new("tags_table_grid")
-                    .num_columns(8)
+                    .num_columns(9)
                     .spacing([14.0, 8.0])
                     .striped(true)
                     .show(ui, |ui| {
@@ -1609,6 +1796,7 @@ impl ModelDebuggerApp {
                         ui.label(RichText::new("PLC 位址").strong());
                         ui.label(RichText::new("資料型別").strong());
                         ui.label(RichText::new("名稱 / 標籤").strong());
+                        ui.label(RichText::new("掃描頻率").strong());
                         ui.label(RichText::new("極性").strong());
                         ui.label(RichText::new("安全監控").strong());
                         ui.label(RichText::new("綁定單元與插槽").strong());
@@ -1675,6 +1863,14 @@ impl ModelDebuggerApp {
                                 RichText::new(t.label.as_deref().unwrap_or("-"))
                                     .color(Color32::LIGHT_GRAY),
                             );
+
+                            // 欄位 5: 掃描頻率
+                            let (scan_txt, scan_col) = match t.scan {
+                                Some(Scan::Fast) => ("⚡ fast", Color32::from_rgb(255, 140, 60)),
+                                Some(Scan::Slow) => ("🐢 slow", Color32::from_rgb(100, 180, 255)),
+                                Some(Scan::Normal) | None => ("normal", Color32::GRAY),
+                            };
+                            ui.label(RichText::new(scan_txt).color(scan_col).small());
 
                             // 欄位 5: 極性
                             let pol_txt = match t.polarity {
@@ -1855,8 +2051,11 @@ impl ModelDebuggerApp {
                         for ut in filtered_types {
                             let is_sel = self.selected_catalog_type == ut.id;
                             let is_standard = self.project.is_standard_type(&ut.id);
+                            let is_override = self.project.is_local_override(&ut.id);
 
-                            let (badge_text, badge_color) = if is_standard {
+                            let (badge_text, badge_color) = if is_override {
+                                ("［本地覆蓋］", Color32::from_rgb(255, 180, 80))
+                            } else if is_standard {
                                 ("［標準］", Color32::from_rgb(100, 180, 255))
                             } else {
                                 ("［自訂］", Color32::from_rgb(120, 240, 150))
@@ -1920,15 +2119,22 @@ impl ModelDebuggerApp {
                 };
 
                 let is_standard = self.project.is_standard_type(&ut.id);
+                let is_override = self.project.is_local_override(&ut.id);
 
                 // 標題列與屬性標籤
                 ui.horizontal(|ui| {
                     ui.heading(
                         RichText::new(format!("{} (v{})", ut.id, ut.version)).color(Color32::WHITE),
                     );
-                    if is_standard {
+                    if is_override {
                         ui.label(
-                            RichText::new("🔒 核心內嵌標準（唯讀）")
+                            RichText::new("⚠️ 本地自訂覆蓋標準（已修改）")
+                                .color(Color32::from_rgb(255, 180, 80))
+                                .small(),
+                        );
+                    } else if is_standard {
+                        ui.label(
+                            RichText::new("🔒 核心內嵌標準")
                                 .color(Color32::from_rgb(100, 180, 255))
                                 .small(),
                         );
@@ -1950,10 +2156,95 @@ impl ModelDebuggerApp {
 
                 // 操作工具列
                 ui.horizontal_wrapped(|ui| {
-                    if is_standard {
+                    if is_override {
                         if ui
                             .button(
-                                RichText::new("📑 複製為自訂類型並編輯")
+                                RichText::new("✏️ 視覺化編輯此類型 (本地覆蓋)")
+                                    .strong()
+                                    .color(Color32::LIGHT_BLUE),
+                            )
+                            .clicked()
+                        {
+                            self.type_editor_state.open_override(&ut);
+                        }
+
+                        if ui
+                            .button(
+                                RichText::new("↩️ 重設回原始標準類型")
+                                    .color(Color32::from_rgb(255, 140, 100)),
+                            )
+                            .clicked()
+                        {
+                            match self.project.revert_standard_override(&ut.id) {
+                                Ok(_) => {
+                                    self.trigger_validation();
+                                    self.set_toast(
+                                        format!("已將 `{}` 重設回核心內嵌標準", ut.id),
+                                        Color32::LIGHT_GREEN,
+                                    );
+                                }
+                                Err(e) => {
+                                    self.set_toast(format!("重設失敗: {}", e), Color32::LIGHT_RED);
+                                }
+                            }
+                        }
+
+                        if ui
+                            .button(
+                                RichText::new("📑 另存複製為新自訂類型")
+                                    .color(Color32::from_rgb(180, 230, 255)),
+                            )
+                            .clicked()
+                        {
+                            self.type_editor_state.open_clone(&ut);
+                        }
+
+                        if ui
+                            .button(
+                                RichText::new("💾 匯出為 .yaml 檔")
+                                    .color(Color32::from_rgb(160, 230, 160)),
+                            )
+                            .clicked()
+                        {
+                            self.export_type_id = ut.id.clone();
+                            let default_export_path = if let Some(ref p) = self.current_file_path {
+                                let parent = std::path::Path::new(p)
+                                    .parent()
+                                    .unwrap_or_else(|| std::path::Path::new("."));
+                                parent
+                                    .join("types")
+                                    .join(format!("{}.yaml", ut.id))
+                                    .to_string_lossy()
+                                    .to_string()
+                            } else {
+                                format!("types/{}.yaml", ut.id)
+                            };
+                            self.export_type_path = default_export_path;
+                            self.export_type_yaml = self
+                                .project
+                                .get_custom_type_yaml(&ut.id)
+                                .map(|s| s.to_string())
+                                .unwrap_or_else(|| {
+                                    crate::type_editor::UnitTypeDraft::from_unit_type(&ut)
+                                        .to_yaml_string()
+                                });
+                            self.show_export_type_modal = true;
+                        }
+                    } else if is_standard {
+                        if ui
+                            .button(
+                                RichText::new("✏️ 編輯此類型（建立本地覆蓋）")
+                                    .strong()
+                                    .color(Color32::LIGHT_BLUE),
+                            )
+                            .clicked()
+                        {
+                            self.type_editor_state.open_override(&ut);
+                        }
+
+                        if ui
+                            .button(
+                                RichText::new("📑 另存複製為新自訂類型")
                                     .color(Color32::from_rgb(180, 230, 255)),
                             )
                             .clicked()
@@ -1974,6 +2265,16 @@ impl ModelDebuggerApp {
 
                         if ui
                             .button(
+                                RichText::new("📑 另存複製為新自訂類型")
+                                    .color(Color32::from_rgb(180, 230, 255)),
+                            )
+                            .clicked()
+                        {
+                            self.type_editor_state.open_clone(&ut);
+                        }
+
+                        if ui
+                            .button(
                                 RichText::new("🗑️ 刪除自訂類型")
                                     .color(Color32::from_rgb(255, 100, 100)),
                             )
@@ -1990,7 +2291,19 @@ impl ModelDebuggerApp {
                             .clicked()
                         {
                             self.export_type_id = ut.id.clone();
-                            self.export_type_path = format!("types/{}.yaml", ut.id);
+                            let default_export_path = if let Some(ref p) = self.current_file_path {
+                                let parent = std::path::Path::new(p)
+                                    .parent()
+                                    .unwrap_or_else(|| std::path::Path::new("."));
+                                parent
+                                    .join("types")
+                                    .join(format!("{}.yaml", ut.id))
+                                    .to_string_lossy()
+                                    .to_string()
+                            } else {
+                                format!("types/{}.yaml", ut.id)
+                            };
+                            self.export_type_path = default_export_path;
                             self.export_type_yaml = self
                                 .project
                                 .get_custom_type_yaml(&ut.id)
@@ -2357,6 +2670,8 @@ impl ModelDebuggerApp {
         self.render_type_editor_modal(ctx);
         self.render_delete_type_confirm_modal(ctx);
         self.render_export_type_modal(ctx);
+        self.render_manage_plcs_modal(ctx);
+        self.render_unsaved_changes_modal(ctx);
     }
 
     fn render_new_project_modal(&mut self, ctx: &egui::Context) {
@@ -2452,6 +2767,7 @@ impl ModelDebuggerApp {
                             self.selected_unit_id =
                                 self.project.units.first().map(|u| u.id.clone());
                             self.trigger_validation();
+                            self.mark_clean();
                             self.show_new_project_modal = false;
                             self.set_toast(
                                 format!("已成功建立專案 `{}`", mid),
@@ -2539,39 +2855,34 @@ impl ModelDebuggerApp {
                         if path_str.is_empty() {
                             self.open_file_error = Some("請提供檔案路徑".to_string());
                         } else {
-                            match std::fs::read_to_string(&path_str) {
-                                Ok(content) => {
-                                    match ProjectModel::from_yaml_str(
-                                        &content,
-                                        self.project.catalog.clone(),
-                                    ) {
-                                        Ok(loaded) => {
-                                            self.project = loaded;
-                                            self.current_file_path = Some(path_str.clone());
-                                            self.selected_unit_id =
-                                                self.project.units.first().map(|u| u.id.clone());
-                                            self.trigger_validation();
-                                            self.show_open_file_modal = false;
-                                            self.open_file_error = None;
-                                            self.set_toast(
-                                                format!("已成功載入專案：{}", path_str),
-                                                Color32::LIGHT_GREEN,
-                                            );
-                                        }
-                                        Err(diags) => {
-                                            let msgs: Vec<String> = diags
-                                                .iter()
-                                                .map(|d| format!("[{}] {}", d.code, d.message))
-                                                .collect();
-                                            self.open_file_error = Some(format!(
-                                                "YAML 模型語意錯誤：\n{}",
-                                                msgs.join("\n")
-                                            ));
-                                        }
-                                    }
+                            match ProjectModel::load_from_disk(&path_str) {
+                                Ok(loaded) => {
+                                    self.project = loaded;
+                                    self.current_file_path = Some(path_str.clone());
+                                    self.selected_unit_id =
+                                        self.project.units.first().map(|u| u.id.clone());
+                                    self.trigger_validation();
+                                    self.mark_clean();
+                                    self.show_open_file_modal = false;
+                                    self.open_file_error = None;
+                                    let types_count = self.project.custom_type_sources.len();
+                                    let info_msg = if types_count > 0 {
+                                        format!(
+                                            "已成功載入專案及 {} 個自訂 Unit 類型：{}",
+                                            types_count, path_str
+                                        )
+                                    } else {
+                                        format!("已成功載入專案：{}", path_str)
+                                    };
+                                    self.set_toast(info_msg, Color32::LIGHT_GREEN);
                                 }
-                                Err(e) => {
-                                    self.open_file_error = Some(format!("讀取實體檔案失敗：{}", e));
+                                Err(diags) => {
+                                    let msgs: Vec<String> = diags
+                                        .iter()
+                                        .map(|d| format!("[{}] {}", d.code, d.message))
+                                        .collect();
+                                    self.open_file_error =
+                                        Some(format!("載入失敗：\n{}", msgs.join("\n")));
                                 }
                             }
                         }
@@ -2601,6 +2912,14 @@ impl ModelDebuggerApp {
                 ui.label(RichText::new("請輸入另存檔案路徑：").strong());
                 ui.add_space(4.0);
 
+                let cwd = std::env::current_dir().unwrap_or_default();
+                ui.label(
+                    RichText::new(format!("ℹ️ 當前執行目錄：{}", cwd.display()))
+                        .small()
+                        .color(Color32::from_rgb(180, 220, 255)),
+                );
+                ui.add_space(4.0);
+
                 ui.horizontal(|ui| {
                     ui.label("目標路徑:");
                     ui.add(
@@ -2612,12 +2931,14 @@ impl ModelDebuggerApp {
                 });
 
                 ui.add_space(8.0);
+                let custom_types_count = self.project.custom_type_sources.len();
                 ui.label(
                     RichText::new(format!(
-                        "專案資訊：機台 ID `{}` | Unit 數量: {} | Tag 數量: {}",
+                        "專案資訊：機台 ID `{}` | Unit: {} | Tag: {} | 自訂類型: {} 個（將連帶儲存至 types/ 目錄）",
                         self.project.machine_id,
                         self.project.units.len(),
                         self.project.tags.len(),
+                        custom_types_count,
                     ))
                     .small()
                     .color(Color32::GRAY),
@@ -2650,22 +2971,26 @@ impl ModelDebuggerApp {
                         if path_str.is_empty() {
                             self.save_as_error = Some("檔案路徑不得為空".to_string());
                         } else {
-                            if let Some(parent) = std::path::Path::new(&path_str)
-                                .parent()
-                                .filter(|p| !p.as_os_str().is_empty())
-                            {
-                                let _ = std::fs::create_dir_all(parent);
-                            }
-                            let yaml_content = self.project.to_yaml_string();
-                            match std::fs::write(&path_str, yaml_content) {
-                                Ok(()) => {
-                                    self.current_file_path = Some(path_str.clone());
+                            match self.project.save_to_disk(&path_str) {
+                                Ok(abs_path) => {
+                                    self.current_file_path = Some(abs_path.display().to_string());
+                                    self.mark_clean();
                                     self.show_save_as_modal = false;
                                     self.save_as_error = None;
-                                    self.set_toast(
-                                        format!("專案已成功儲存至：{}", path_str),
-                                        Color32::LIGHT_GREEN,
-                                    );
+                                    let types_count = self.project.custom_type_sources.len();
+                                    let msg = if types_count > 0 {
+                                        format!(
+                                            "專案及 {} 個自訂 Unit 類型已成功儲存至：{}",
+                                            types_count,
+                                            abs_path.display()
+                                        )
+                                    } else {
+                                        format!("專案已成功儲存至：{}", abs_path.display())
+                                    };
+                                    self.set_toast(msg, Color32::LIGHT_GREEN);
+                                    if let Some(action) = self.pending_action.take() {
+                                        self.execute_pending_action(action, ctx);
+                                    }
                                 }
                                 Err(e) => {
                                     self.save_as_error = Some(format!("寫入失敗：{}", e));
@@ -2853,6 +3178,34 @@ impl ModelDebuggerApp {
 
                 ui.label(RichText::new("Tag ID:").strong());
                 ui.add(egui::TextEdit::singleline(&mut self.quick_tag_id).return_key(None));
+
+                if self.project.plcs.len() > 1 {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("切換 PLC 前綴:").small());
+                        let current_plc = self
+                            .quick_tag_id
+                            .split_once('.')
+                            .map(|(p, _)| p.to_string())
+                            .unwrap_or_else(|| "plc1".to_string());
+                        let mut target_plc = None;
+                        egui::ComboBox::from_id_salt("quick_tag_plc_select")
+                            .selected_text(&current_plc)
+                            .show_ui(ui, |ui| {
+                                for p in &self.project.plcs {
+                                    if ui.selectable_label(current_plc == p.id, &p.id).clicked() {
+                                        target_plc = Some(p.id.clone());
+                                    }
+                                }
+                            });
+                        if let Some(new_p) = target_plc {
+                            if let Some((_, rest)) = self.quick_tag_id.split_once('.') {
+                                self.quick_tag_id = format!("{}.{}", new_p, rest);
+                            } else {
+                                self.quick_tag_id = format!("{}.{}", new_p, self.quick_tag_id);
+                            }
+                        }
+                    });
+                }
 
                 ui.label(RichText::new("PLC 位址:").strong());
                 ui.add(egui::TextEdit::singleline(&mut self.quick_tag_address).return_key(None));
@@ -3284,6 +3637,34 @@ impl ModelDebuggerApp {
                 ui.label(RichText::new("Tag ID:").strong());
                 ui.add(egui::TextEdit::singleline(&mut tag.id).return_key(None));
 
+                if self.project.plcs.len() > 1 {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("切換 PLC 前綴:").small());
+                        let current_plc = tag
+                            .id
+                            .split_once('.')
+                            .map(|(p, _)| p.to_string())
+                            .unwrap_or_else(|| "plc1".to_string());
+                        let mut target_plc = None;
+                        egui::ComboBox::from_id_salt("edit_tag_plc_select")
+                            .selected_text(&current_plc)
+                            .show_ui(ui, |ui| {
+                                for p in &self.project.plcs {
+                                    if ui.selectable_label(current_plc == p.id, &p.id).clicked() {
+                                        target_plc = Some(p.id.clone());
+                                    }
+                                }
+                            });
+                        if let Some(new_p) = target_plc {
+                            if let Some((_, rest)) = tag.id.split_once('.') {
+                                tag.id = format!("{}.{}", new_p, rest);
+                            } else {
+                                tag.id = format!("{}.{}", new_p, tag.id);
+                            }
+                        }
+                    });
+                }
+
                 ui.label(RichText::new("PLC 位址:").strong());
                 ui.add(egui::TextEdit::singleline(&mut tag.address).return_key(None));
 
@@ -3323,6 +3704,44 @@ impl ModelDebuggerApp {
                         Some(unit_str)
                     };
                 }
+
+                ui.label(RichText::new("掃描頻率 (Scan Rate):").strong());
+                let scan_display = match tag.scan {
+                    Some(Scan::Fast) => "fast (快速掃描)",
+                    Some(Scan::Slow) => "slow (慢速掃描)",
+                    Some(Scan::Normal) | None => "normal (一般掃描, 預設)",
+                };
+                egui::ComboBox::from_id_salt("edit_tag_scan_rate_combo")
+                    .selected_text(scan_display)
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_label(
+                                matches!(tag.scan, Some(Scan::Normal) | None),
+                                "normal (一般掃描, 預設)",
+                            )
+                            .clicked()
+                        {
+                            tag.scan = None;
+                        }
+                        if ui
+                            .selectable_label(
+                                matches!(tag.scan, Some(Scan::Fast)),
+                                "fast (快速掃描)",
+                            )
+                            .clicked()
+                        {
+                            tag.scan = Some(Scan::Fast);
+                        }
+                        if ui
+                            .selectable_label(
+                                matches!(tag.scan, Some(Scan::Slow)),
+                                "slow (慢速掃描)",
+                            )
+                            .clicked()
+                        {
+                            tag.scan = Some(Scan::Slow);
+                        }
+                    });
 
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -4378,6 +4797,39 @@ impl ModelDebuggerApp {
                     ui.colored_label(Color32::RED, format!("❌ 儲存錯誤：{}", err));
                 }
 
+                let base_dir_path = self.current_file_path.as_deref().and_then(|p| {
+                    let path = std::path::Path::new(p);
+                    path.parent()
+                });
+                let dir = base_dir_path.unwrap_or(std::path::Path::new("."));
+                let types_dir = if dir.as_os_str().is_empty() {
+                    std::path::PathBuf::from("types")
+                } else {
+                    dir.join("types")
+                };
+                let display_id = if self.type_editor_state.draft.id.trim().is_empty() {
+                    "<類型ID>"
+                } else {
+                    self.type_editor_state.draft.id.trim()
+                };
+                let full_target_path = types_dir.join(format!("{}.yaml", display_id));
+                let abs_target_path = std::fs::canonicalize(&types_dir)
+                    .map(|d| d.join(format!("{}.yaml", display_id)))
+                    .unwrap_or_else(|_| {
+                        std::env::current_dir()
+                            .unwrap_or_default()
+                            .join(&full_target_path)
+                    });
+
+                ui.label(
+                    RichText::new(format!(
+                        "📁 實體檔案儲存位置: {}",
+                        abs_target_path.display()
+                    ))
+                    .color(Color32::from_rgb(180, 210, 255))
+                    .small(),
+                );
+
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     if ui.button("取消").clicked() {
@@ -4386,7 +4838,7 @@ impl ModelDebuggerApp {
 
                     if ui
                         .button(
-                            RichText::new("💾 儲存並註冊至類型目錄")
+                            RichText::new("💾 儲存並寫入磁碟 types/ 目錄")
                                 .strong()
                                 .color(Color32::LIGHT_GREEN),
                         )
@@ -4412,12 +4864,24 @@ impl ModelDebuggerApp {
                 return;
             }
 
-            match self.project.save_custom_type(&type_id, &yaml) {
-                Ok(_) => {
+            let base_dir = self.current_file_path.as_deref().and_then(|p| {
+                let path = std::path::Path::new(p);
+                path.parent()
+            });
+
+            match self
+                .project
+                .save_custom_type_to_disk(&type_id, &yaml, base_dir)
+            {
+                Ok(saved_path) => {
                     self.trigger_validation();
                     self.type_editor_state.is_open = false;
                     self.set_toast(
-                        format!("已成功儲存自訂 Unit 類型「{}」！", type_id),
+                        format!(
+                            "已成功儲存自訂 Unit 類型「{}」至磁碟：{}",
+                            type_id,
+                            saved_path.display()
+                        ),
                         Color32::LIGHT_GREEN,
                     );
                 }
@@ -4443,7 +4907,8 @@ impl ModelDebuggerApp {
         };
 
         let in_use = self.project.units_using_type(&type_id);
-        let is_standard = self.project.is_standard_type(&type_id);
+        let is_override = self.project.is_local_override(&type_id);
+        let is_pure_standard = self.project.is_standard_type(&type_id) && !is_override;
 
         let mut open = true;
         let mut confirm_delete = false;
@@ -4455,7 +4920,7 @@ impl ModelDebuggerApp {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                if is_standard {
+                if is_pure_standard {
                     ui.colored_label(
                         Color32::RED,
                         format!("❌ 類型「{}」為核心標準類型，不可刪除！", type_id),
@@ -4477,10 +4942,17 @@ impl ModelDebuggerApp {
                         close_modal = true;
                     }
                 } else {
-                    ui.label(format!("您確定要刪除自訂 Unit 類型「{}」嗎？", type_id));
+                    if is_override {
+                        ui.label(format!(
+                            "您確定要刪除本地自訂覆蓋並還原為標準 Unit 類型「{}」嗎？",
+                            type_id
+                        ));
+                    } else {
+                        ui.label(format!("您確定要刪除自訂 Unit 類型「{}」嗎？", type_id));
+                    }
                     ui.colored_label(
                         Color32::YELLOW,
-                        "⚠️ 此動作將從自訂庫中移除該類型定義，無法復原。",
+                        "⚠️ 此動作將從自訂庫與磁碟 types/ 目錄中移除該定義，無法復原。",
                     );
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
@@ -4502,14 +4974,27 @@ impl ModelDebuggerApp {
             });
 
         if confirm_delete {
-            match self.project.delete_custom_type(&type_id) {
-                Ok(_) => {
+            let base_dir = self.current_file_path.as_deref().and_then(|p| {
+                let path = std::path::Path::new(p);
+                path.parent()
+            });
+            match self
+                .project
+                .delete_custom_type_from_disk(&type_id, base_dir)
+            {
+                Ok(deleted_path) => {
                     self.trigger_validation();
                     self.show_delete_type_confirm = None;
-                    self.set_toast(
-                        format!("已成功刪除 Unit 類型「{}」", type_id),
-                        Color32::LIGHT_GREEN,
-                    );
+                    let msg = if let Some(path) = deleted_path {
+                        format!(
+                            "已成功刪除 Unit 類型「{}」及實體檔案「{}」",
+                            type_id,
+                            path.display()
+                        )
+                    } else {
+                        format!("已成功刪除 Unit 類型「{}」", type_id)
+                    };
+                    self.set_toast(msg, Color32::LIGHT_GREEN);
                 }
                 Err(e) => {
                     self.set_toast(format!("刪除失敗：{}", e), Color32::RED);
@@ -4554,6 +5039,14 @@ impl ModelDebuggerApp {
                         .hint_text("例如: custom_types/my_unit.yaml"),
                 );
 
+                if let Ok(cwd) = std::env::current_dir() {
+                    ui.label(
+                        RichText::new(format!("📁 目前程式執行目錄: {}", cwd.display()))
+                            .color(Color32::from_rgb(180, 210, 255))
+                            .small(),
+                    );
+                }
+
                 ui.add_space(8.0);
                 ui.label(RichText::new("YAML 內容預覽:").strong());
                 egui::ScrollArea::vertical()
@@ -4593,9 +5086,11 @@ impl ModelDebuggerApp {
             }
             match std::fs::write(&self.export_type_path, &self.export_type_yaml) {
                 Ok(_) => {
+                    let abs_path = std::fs::canonicalize(path)
+                        .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default().join(path));
                     self.show_export_type_modal = false;
                     self.set_toast(
-                        format!("已成功匯出至 {}", self.export_type_path),
+                        format!("已成功匯出至 {}", abs_path.display()),
                         Color32::LIGHT_GREEN,
                     );
                 }
@@ -4605,6 +5100,287 @@ impl ModelDebuggerApp {
             }
         } else if close_modal || !open {
             self.show_export_type_modal = false;
+        }
+    }
+
+    fn render_manage_plcs_modal(&mut self, ctx: &egui::Context) {
+        if !self.show_manage_plcs_modal {
+            return;
+        }
+
+        let mut open = true;
+        let mut plc_to_delete: Option<String> = None;
+        let mut plc_family_changed = false;
+
+        egui::Window::new("⚙️ 管理機台 PLC 站點 (Manage PLCs)")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(520.0)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(
+                        "機台模型原生支援多台 PLC（規則 R1：Tag ID 必須為 plc<N>.<名稱>）。",
+                    )
+                    .small()
+                    .color(Color32::LIGHT_GRAY),
+                );
+                ui.add_space(8.0);
+
+                if let Some(ref err) = self.manage_plcs_error {
+                    ui.label(RichText::new(format!("⚠️ {}", err)).color(Color32::LIGHT_RED));
+                    ui.add_space(6.0);
+                }
+
+                ui.heading("目前已設定的 PLC 站點");
+                ui.separator();
+
+                let plc_count = self.project.plcs.len();
+                for (idx, plc) in self.project.plcs.iter_mut().enumerate() {
+                    let prefix = format!("{}.", plc.id);
+                    let tag_count = self
+                        .project
+                        .tags
+                        .iter()
+                        .filter(|t| t.id.starts_with(&prefix))
+                        .count();
+
+                    ui.group(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!("#{}: {}", idx + 1, plc.id))
+                                    .strong()
+                                    .color(Color32::WHITE),
+                            );
+
+                            ui.label(
+                                RichText::new(format!("(包含 {} 個點位)", tag_count))
+                                    .small()
+                                    .color(Color32::LIGHT_GRAY),
+                            );
+
+                            ui.add_space(8.0);
+                            ui.label("廠牌型號:");
+                            let prev_family = plc.family;
+                            egui::ComboBox::from_id_salt(format!("plc_fam_sel_{}", plc.id))
+                                .selected_text(plc.family.as_str())
+                                .show_ui(ui, |ui| {
+                                    for &f in Family::ALL {
+                                        ui.selectable_value(&mut plc.family, f, f.as_str());
+                                    }
+                                });
+                            if plc.family != prev_family {
+                                plc_family_changed = true;
+                            }
+
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let can_delete = plc_count > 1;
+                                    if ui
+                                        .add_enabled(
+                                            can_delete,
+                                            egui::Button::new(
+                                                RichText::new("🗑️ 刪除").color(Color32::LIGHT_RED),
+                                            ),
+                                        )
+                                        .clicked()
+                                    {
+                                        plc_to_delete = Some(plc.id.clone());
+                                    }
+                                },
+                            );
+                        });
+                    });
+                    ui.add_space(4.0);
+                }
+
+                ui.add_space(10.0);
+                ui.group(|ui| {
+                    ui.heading("➕ 新增 PLC 站點");
+                    ui.separator();
+
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("PLC ID:").strong());
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.new_plc_id)
+                                .desired_width(80.0)
+                                .hint_text("plc2"),
+                        );
+
+                        ui.add_space(8.0);
+                        ui.label(RichText::new("廠牌型號 (Family):").strong());
+                        egui::ComboBox::from_id_salt("new_plc_fam_combo")
+                            .selected_text(self.new_plc_family.as_str())
+                            .show_ui(ui, |ui| {
+                                for &f in Family::ALL {
+                                    ui.selectable_value(&mut self.new_plc_family, f, f.as_str());
+                                }
+                            });
+
+                        if ui
+                            .button(
+                                RichText::new("➕ 新增")
+                                    .color(Color32::LIGHT_GREEN)
+                                    .strong(),
+                            )
+                            .clicked()
+                        {
+                            match self
+                                .project
+                                .add_plc(self.new_plc_id.trim().to_string(), self.new_plc_family)
+                            {
+                                Ok(_) => {
+                                    self.trigger_validation();
+                                    self.set_toast(
+                                        format!("已成功新增 PLC `{}`", self.new_plc_id.trim()),
+                                        Color32::LIGHT_GREEN,
+                                    );
+                                    self.new_plc_id = self.project.next_available_plc_id();
+                                    self.manage_plcs_error = None;
+                                }
+                                Err(e) => {
+                                    self.manage_plcs_error = Some(e);
+                                }
+                            }
+                        }
+                    });
+                });
+
+                ui.add_space(12.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("完成並關閉").clicked() {
+                        self.show_manage_plcs_modal = false;
+                    }
+                });
+            });
+
+        if let Some(del_id) = plc_to_delete {
+            match self.project.delete_plc(&del_id) {
+                Ok(_) => {
+                    self.trigger_validation();
+                    self.set_toast(format!("已刪除 PLC `{}`", del_id), Color32::LIGHT_RED);
+                    self.new_plc_id = self.project.next_available_plc_id();
+                    self.manage_plcs_error = None;
+                }
+                Err(e) => {
+                    self.manage_plcs_error = Some(e);
+                }
+            }
+        }
+
+        if plc_family_changed {
+            self.trigger_validation();
+        }
+
+        if !open {
+            self.show_manage_plcs_modal = false;
+        }
+    }
+
+    fn render_unsaved_changes_modal(&mut self, ctx: &egui::Context) {
+        if !self.show_unsaved_changes_modal {
+            return;
+        }
+
+        let mut open = true;
+        let mut user_choice: Option<&'static str> = None;
+
+        let target_desc = match self.pending_action {
+            Some(PendingAction::CloseProject) => "關閉目前專案",
+            Some(PendingAction::NewProject) => "建立新專案",
+            Some(PendingAction::OpenFile) => "開啟其他專案",
+            Some(PendingAction::ExitApp) => "結束並關閉程式",
+            None => "離開目前專案",
+        };
+
+        egui::Window::new("⚠️ 專案尚未儲存 (Unsaved Changes)")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(460.0)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("⚠️").size(32.0));
+                    ui.vertical(|ui| {
+                        let project_name = if let Some(ref path) = self.current_file_path {
+                            format!("檔案 `{}`", path)
+                        } else {
+                            format!("未命名專案 `{}`", self.project.machine_id)
+                        };
+
+                        ui.label(
+                            RichText::new(format!("目前{}有修改尚未儲存！", project_name))
+                                .strong()
+                                .color(Color32::WHITE),
+                        );
+                        ui.add_space(2.0);
+                        ui.label(
+                            RichText::new(format!(
+                                "若直接執行【{}】，所有未儲存的變更將會永久遺失。",
+                                target_desc
+                            ))
+                            .color(Color32::LIGHT_GRAY),
+                        );
+                    });
+                });
+
+                ui.add_space(14.0);
+                ui.separator();
+                ui.add_space(8.0);
+
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(RichText::new("取消 (Cancel)").color(Color32::LIGHT_GRAY))
+                        .clicked()
+                    {
+                        user_choice = Some("cancel");
+                    }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .button(
+                                RichText::new("💾 儲存並繼續")
+                                    .strong()
+                                    .color(Color32::LIGHT_GREEN),
+                            )
+                            .clicked()
+                        {
+                            user_choice = Some("save");
+                        }
+
+                        if ui
+                            .button(
+                                RichText::new("🗑️ 不儲存 (放棄變更)")
+                                    .color(Color32::from_rgb(255, 140, 140)),
+                            )
+                            .clicked()
+                        {
+                            user_choice = Some("discard");
+                        }
+                    });
+                });
+            });
+
+        if !open || user_choice == Some("cancel") {
+            self.show_unsaved_changes_modal = false;
+            self.pending_action = None;
+        } else if user_choice == Some("discard") {
+            self.show_unsaved_changes_modal = false;
+            self.mark_clean();
+            if let Some(action) = self.pending_action.take() {
+                self.execute_pending_action(action, ctx);
+            }
+        } else if user_choice == Some("save") {
+            self.show_unsaved_changes_modal = false;
+            #[allow(clippy::collapsible_if)]
+            if self.save_current_project() {
+                if let Some(action) = self.pending_action.take() {
+                    self.execute_pending_action(action, ctx);
+                }
+            }
         }
     }
 
