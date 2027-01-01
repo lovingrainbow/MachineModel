@@ -95,7 +95,7 @@ units:
       stn: st1
 ```
 
-- `machine`：`id`、`title`、`plcs[]`（`id`、`title`、`family`、`online`、`diff_scope`、`sources`），欄位與現有 `machine-model` 實作相同。`family` 為 PLC 驅動型號，共 56 種，見 §3.3。
+- `machine`：`id`、`title`、`plcs[]`（`id`、`title`、`family`、`online`、`diff_scope`、`sources`），欄位與現有 `machine-model` 實作相同。`family` 為 PLC 驅動型號，共 57 種（含驗證用 `openplc_tcp`），見 §3.3。
 - `variables[]`：保留，無位址的 PLC 變數；沿用現有欄位，移除 `unit_id`；不得有 `address`。
 - `units[]`：`id`（唯一）、`type`（類型檔 id）、**`type_version`（必填整數，必須等於目錄中該類型的 `version`，不符即錯誤，見 U2）**、`bind`（map：接腳名或 part 名 → 值）。扁平清單，以 id 互相引用。
 - `bind` 值只有兩種形式：字串 id，或 `null`。含 `.` 的字串是 Tag id（格式 `plc<N>.<Name>`，PLC 必須已宣告）；不含 `.` 的字串是 Unit id；`null` 是刻意不接。常數與運算式為保留，v1 不接受。
@@ -115,7 +115,7 @@ units:
 | `readback`、`retain`、`spare`、`safety_monitor` | 布林 | |
 | `min`、`max`、`default` | 數字／標量 | 範圍與預設值 |
 | `role` | 列舉 | 明確覆寫用，通常省略（§6.1） |
-| `polarity` | `NO`／`NC` | 只能用於 bool 的唯讀輸入位址類別 |
+| `polarity` | `NO`／`NC` | 只能用於 bool 的唯讀輸入位址類別（`openplc_tcp` 家族放寬允許 bool `%MX`／`%QX`，見 §11 #26） |
 | `ext` | map | 廠牌擴充 `ext.<廠牌>.<欄位>`，唯一的擴充通道 |
 
 **沒有** `unit_id`、`writable`、`write_permission`；寫了即為未知欄位（`R22`）。
@@ -490,11 +490,11 @@ IR 保留樹狀；匯出器預設輸出降階形式：
 | 19 | Inovance LiteST 的語法限制（U23）與宣告方式 | **已依手冊決定**（§4.3）；手冊為 V4.12.0.0，需對照使用者實際的 AutoShop／韌體版本 |
 | 20 | ST 匯出是否生成互鎖 | **已決：否**（P4 與安全護欄無關） |
 | 21 | AutoShop 變數表／結構／FB 的 CSV 匯入匯出格式與可否匯入 | **待使用者在 AutoShop 確認**；手冊只說明可匯出 CSV（FAQ 29.7），未給欄位。確認前表格輸出標「未經實機驗證」，退路為逐行對照表供手動貼上 |
-| 22 | `uint16`、`uint32`、`int64`、`uint64`、`float64` 在 Inovance 無對應型別 | 暫以 U25 於匯出時報錯；是否改為限制 Tag 型別或自動換型，待決 |
+| 22 | `uint16`、`uint32`、`int64`、`uint64`、`float64` 在 Inovance 無對應型別 | **已決（2027-01-02）**：維持匯出時以 U25 報錯；系統提示工程師自行修改，或後續提供自動轉換選項 |
 | 23 | 驗證順序 | **已決**：softPLC（OpenPLC）先行，做到端到端行為驗證；AutoShop 表格格式（#21）、Inovance 寫出器與實機驗證延後 |
 | 24 | STruC++ 能否編譯匯出的整包程式，ST 測試檔能否讀寫全域變數 | **已實測（v1.0.0）**：可編譯；測試檔不能讀寫全域變數，整包邏輯改放 `FUNCTION_BLOCK machine_logic`，`MAIN` 只接線（Plan 4 A0 結果） |
 | 25 | `openplc` 家族的位址表與 OpenPLC Editor 專案格式 | **已實測**：Editor／Runtime v4.4.1 端到端通過（夾具機台）；位址表在 `plc-common` |
-| 26 | `openplc_tcp` 的規則放寬（實作已採用）：`field.in` 可綁任何類別（模擬輸入須能經 Modbus 寫入）；`field.out` 用 `%QX`／`%QW`，32／64 位元可用 `%MD`／`%ML`；bool `%MX`／`%QX` 允許 `polarity`（R24）；副本移除 `diff_scope`、`sources`。家族數由 56 增為 57 | **待使用者確認**，確認後併入 §3、§8 |
+| 26 | `openplc_tcp` 的規則放寬（實作已採用）：`field.in` 可綁任何類別（模擬輸入須能經 Modbus 寫入）；`field.out` 用 `%QX`／`%QW`，32／64 位元可用 `%MD`／`%ML`；bool `%MX`／`%QX` 允許 `polarity`（R24）；副本移除 `diff_scope`、`sources`。家族數由 56 增為 57 | **已決（2027-01-02）：放寬**，已併入 §3 |
 
 ---
 
