@@ -1,0 +1,459 @@
+//! 由解析後的機台模型產生 `GeneralMachineHmi` 設定檔（`plans/2027-01-01-p2-hmi-spec.md`）。
+//!
+//! 本 crate 不做 I/O：[`export`] 回 `(路徑, 內容)`。安全欄位（權限、二次確認）只取自簽核檔，不猜。
+
+mod signoff;
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+
+use machine_model::catalog::UnitCatalog;
+use machine_model::diag::Diagnostic;
+use machine_model::naming::Prefix;
+use machine_model::resolve::{ResolvedModel, ResolvedPin, ResolvedTag, ResolvedUnit};
+use machine_model::schema::Scalar;
+use machine_model::types::{DataType, ScalarType};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+pub use signoff::{Action, Button, Signoff};
+
+const GREEN: &str = "#22c55e";
+const GREY: &str = "#64748b";
+const RED: &str = "#ef4444";
+
+/// 產生結果。
+#[derive(Debug)]
+pub struct Output {
+    /// `config/` 底下是 HMI 設定；`review.md` 是給人簽核的清單。
+    pub files: Vec<(String, String)>,
+    pub warnings: Vec<Diagnostic>,
+}
+
+/// 產生設定。`draft` 為真時，未確認的按鈕也產生（僅供預覽）。
+///
+/// `model` 必須來自通過 `machine_model::load_checked` 的模型，且使用同一份 `catalog`。
+pub fn export(
+    model: &ResolvedModel,
+    catalog: &UnitCatalog,
+    signoff: &Signoff,
+    draft: bool,
+) -> Result<Output, Vec<Diagnostic>> {
+    let errors = signoff::check(model, signoff);
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let mut g = Generator {
+        model,
+        catalog,
+        used: BTreeSet::new(),
+    };
+    let mut review = Review::default();
+    let mut warnings = Vec::new();
+    let (root_buttons, unit_buttons) = g.buttons(signoff, draft, &mut review, &mut warnings);
+
+    let mut overview = root_buttons;
+    overview.extend(g.status_cards());
+    let views = [
+        ("overview", "機台總覽", "dashboard", overview),
+        ("manual", "手動操作", "manual", unit_buttons),
+        ("alarms", "警報", "alarm", g.alarm_cards()),
+        ("parameters", "參數", "settings", g.parameter_cards()),
+        ("io_monitor", "I/O 監看", "io", g.io_cards()),
+    ];
+
+    let header = format!(
+        "# 由 machinemodel export-hmi 產生，請勿手改（來源 {}）。未經實機驗證。{}\n",
+        model.fingerprint.source_hash,
+        if draft {
+            "\n# 草稿：含未簽核的按鈕，不可上線。"
+        } else {
+            ""
+        }
+    );
+    let mut files = Vec::new();
+    let mut screens = Vec::new();
+    for (id, title, icon, cards) in views {
+        if cards.is_empty() {
+            continue;
+        }
+        let file = format!("views/{id}.yaml");
+        screens.push(json!({ "id": id, "title": title, "icon": icon, "view_file": file }));
+        let view = View {
+            schema_version: 1,
+            screen_id: id,
+            title,
+            layout: "grid_cards",
+            cards,
+        };
+        files.push((format!("config/{file}"), yaml(&header, &view)));
+    }
+    let Some(default_screen) = screens.first().map(|s| s["id"].clone()) else {
+        return Err(vec![Diagnostic::error(
+            "HMI0",
+            "machine",
+            "沒有任何可顯示的接腳",
+        )]);
+    };
+    files.push((
+        "config/screens.yaml".into(),
+        yaml(
+            &header,
+            &json!({ "schema_version": 1, "default_screen": default_screen, "screens": screens }),
+        ),
+    ));
+    let running = g.running_tag();
+    if running.is_none() {
+        warnings.push(Diagnostic::warning(
+            "HMI4",
+            "units",
+            "根單元沒有綁定 `at_running`：HMI 的手動畫面會一律停用",
+        ));
+    }
+    files.push((
+        "config/interlock.yaml".into(),
+        yaml(&header, &json!({ "auto_running_tag": running })),
+    ));
+    files.push((
+        "config/virtual_tags.yaml".into(),
+        yaml(&header, &json!({ "tags": g.virtual_tags() })),
+    ));
+    files.push(("review.md".into(), review.render(&model.machine_id, draft)));
+    files.sort();
+    Ok(Output { files, warnings })
+}
+
+#[derive(Serialize)]
+struct View<'a> {
+    schema_version: u32,
+    screen_id: &'a str,
+    title: &'a str,
+    layout: &'a str,
+    cards: Vec<Value>,
+}
+
+fn yaml(header: &str, value: &impl Serialize) -> String {
+    // 只含字串鍵的資料，序列化不會失敗。
+    let body = serde_yaml_ng::to_string(value).expect("YAML 序列化");
+    format!("{header}{body}")
+}
+
+struct Generator<'a> {
+    model: &'a ResolvedModel,
+    catalog: &'a UnitCatalog,
+    /// 畫面引用過的 Tag。
+    used: BTreeSet<&'a str>,
+}
+
+/// 接腳與它綁定的 Tag。
+type Bound<'a> = (&'a ResolvedPin, &'a ResolvedTag);
+
+impl<'a> Generator<'a> {
+    fn root(&self) -> Option<&'a ResolvedUnit> {
+        self.model.units.iter().find(|u| u.parent.is_none())
+    }
+
+    fn running_tag(&mut self) -> Option<&'a str> {
+        let tag = self.root()?.bind.get("at_running")?.as_deref()?;
+        self.used.insert(tag);
+        Some(tag)
+    }
+
+    fn title(&self, unit: &ResolvedUnit) -> String {
+        let ty = self
+            .catalog
+            .get(&unit.ty)
+            .map_or(unit.ty.as_str(), |t| t.title.as_str());
+        format!("{ty}（{}）", unit.id)
+    }
+
+    /// 單元中符合前綴且有綁定的接腳。
+    fn pins(&mut self, unit: &ResolvedUnit, prefixes: &[Prefix]) -> Vec<Bound<'a>> {
+        let model = self.model;
+        let found: Vec<Bound<'a>> = model
+            .pins
+            .iter()
+            .filter(|p| p.unit_id == unit.id && prefixes.contains(&p.prefix))
+            .filter_map(|p| Some((p, model.tag(p.tag.as_deref()?)?)))
+            .collect();
+        self.used.extend(found.iter().map(|(_, t)| t.id.as_str()));
+        found
+    }
+
+    fn buttons(
+        &mut self,
+        signoff: &Signoff,
+        draft: bool,
+        review: &mut Review,
+        warnings: &mut Vec<Diagnostic>,
+    ) -> (Vec<Value>, Vec<Value>) {
+        let (mut root_cards, mut unit_cards) = (Vec::new(), Vec::new());
+        for unit in &self.model.units {
+            let mut items = Vec::new();
+            for (pin, tag) in self.pins(unit, &[Prefix::Man]) {
+                let name = format!("{}.{}", unit.id, pin.pin);
+                let label = label(pin, tag);
+                if scalar(tag) != Some(ScalarType::Bool) {
+                    warnings.push(Diagnostic::warning(
+                        "HMI3",
+                        &name,
+                        format!("型別 `{}` 沒有對應的操作卡片，未產生", tag.ty),
+                    ));
+                    review.skip(&name, label, "型別不是 bool，HMI 沒有對應卡片");
+                    continue;
+                }
+                let Some(b) = signoff.buttons.iter().find(|b| b.pin == name) else {
+                    review.skip(&name, label, "簽核檔沒有列出");
+                    continue;
+                };
+                review.button(b, label, &tag.id);
+                if !b.confirmed && !draft {
+                    continue;
+                }
+                let writes: &[(&str, bool)] = match b.action {
+                    Action::Toggle => &[("：開", true), ("：關", false)],
+                    Action::Pulse | Action::Hold => &[("", true)],
+                };
+                for (suffix, value) in writes {
+                    items.push(json!({
+                        "label": format!("{label}{suffix}"),
+                        "write_tag": tag.id,
+                        "write_value": value,
+                        "permission": b.permission,
+                        "confirm": b.confirm,
+                    }));
+                }
+            }
+            if items.is_empty() {
+                continue;
+            }
+            let card = json!({
+                "type": "action_card",
+                "id": format!("{}_actions", unit.id),
+                "title": format!("{} 操作", self.title(unit)),
+                "buttons": items,
+                "span": [2, 1],
+            });
+            if unit.parent.is_none() {
+                root_cards.push(card);
+            } else {
+                unit_cards.push(card);
+            }
+        }
+        (root_cards, unit_cards)
+    }
+
+    fn status_cards(&mut self) -> Vec<Value> {
+        let mut cards = Vec::new();
+        for unit in &self.model.units {
+            let pins = self.pins(unit, &[Prefix::At, Prefix::Sts, Prefix::Count, Prefix::Pv]);
+            let title = self.title(unit);
+            cards.extend(split(&unit.id, "status", &title, pins, GREEN, label));
+        }
+        cards
+    }
+
+    fn alarm_cards(&mut self) -> Vec<Value> {
+        let mut cards = Vec::new();
+        for unit in &self.model.units {
+            let pins = self.pins(unit, &[Prefix::Error]);
+            let title = self.title(unit);
+            cards.extend(split(&unit.id, "alarms", &title, pins, RED, |p, t| {
+                p.message.as_deref().unwrap_or_else(|| label(p, t))
+            }));
+        }
+        cards
+    }
+
+    fn parameter_cards(&mut self) -> Vec<Value> {
+        let mut cards = Vec::new();
+        for unit in &self.model.units {
+            let pins = self.pins(unit, &[Prefix::Par]);
+            let title = self.title(unit);
+            cards.extend(split(&unit.id, "parameters", &title, pins, GREEN, label));
+        }
+        cards
+    }
+
+    fn io_cards(&mut self) -> Vec<Value> {
+        let model = self.model;
+        let mut cards = Vec::new();
+        for unit in &model.units {
+            let Some(ty) = self.catalog.get(&unit.ty) else {
+                continue;
+            };
+            let title = self.title(unit);
+            for (kind, name, pins) in [
+                ("inputs", "輸入", &ty.field.input.0),
+                ("outputs", "輸出", &ty.field.output.0),
+            ] {
+                let tags: Vec<&'a ResolvedTag> = pins
+                    .keys()
+                    .filter_map(|pin| model.tag(unit.bind.get(pin)?.as_deref()?))
+                    .collect();
+                self.used.extend(tags.iter().map(|t| t.id.as_str()));
+                let rows = tags
+                    .iter()
+                    .map(|t| {
+                        let label = t.label.as_deref().unwrap_or(&t.id);
+                        (format!("{} {label}", t.address), *t, t.unit.as_deref())
+                    })
+                    .collect();
+                cards.extend(rows_to_cards(
+                    &format!("{}_{kind}", unit.id),
+                    &format!("{title} {name}"),
+                    rows,
+                    GREEN,
+                ));
+            }
+        }
+        cards
+    }
+
+    /// 離線預覽用的點位清單（HMI `virtual_tags.yaml`）。
+    fn virtual_tags(&self) -> Vec<Value> {
+        self.model
+            .tags
+            .iter()
+            .filter(|t| self.used.contains(t.id.as_str()))
+            .map(|t| {
+                let (kind, zero) = match scalar(t) {
+                    Some(ScalarType::Bool) => ("bool", json!(false)),
+                    Some(ScalarType::Float32 | ScalarType::Float64) => ("float", json!(0.0)),
+                    Some(ScalarType::Text(_)) => ("text", json!("")),
+                    _ => ("int", json!(0)),
+                };
+                let initial = match (&t.default, kind) {
+                    (Some(Scalar::Bool(b)), "bool") => json!(b),
+                    (Some(Scalar::Int(i)), "int") => json!(i),
+                    #[allow(clippy::cast_precision_loss)]
+                    (Some(Scalar::Int(i)), "float") => json!(*i as f64),
+                    (Some(Scalar::Float(f)), "float") => json!(f),
+                    (Some(Scalar::Text(s)), "text") => json!(s),
+                    _ => zero,
+                };
+                json!({ "name": t.id, "type": kind, "initial": initial })
+            })
+            .collect()
+    }
+}
+
+fn scalar(tag: &ResolvedTag) -> Option<ScalarType> {
+    DataType::parse(&tag.ty)
+        .ok()
+        .filter(|t| !t.array)
+        .map(|t| t.scalar)
+}
+
+fn label<'a>(pin: &'a ResolvedPin, tag: &'a ResolvedTag) -> &'a str {
+    tag.label.as_deref().unwrap_or(&pin.label)
+}
+
+fn split<'a>(
+    unit: &str,
+    kind: &str,
+    title: &str,
+    pins: Vec<Bound<'a>>,
+    on: &str,
+    name: impl Fn(&'a ResolvedPin, &'a ResolvedTag) -> &'a str,
+) -> Vec<Value> {
+    let rows = pins
+        .into_iter()
+        .map(|(p, t)| {
+            let unit = p.unit.as_deref().or(t.unit.as_deref());
+            (name(p, t).to_owned(), t, unit)
+        })
+        .collect();
+    rows_to_cards(&format!("{unit}_{kind}"), title, rows, on)
+}
+
+/// bool 放指示燈卡，其餘純量放數值卡；陣列沒有對應卡片，略過。
+fn rows_to_cards(
+    id: &str,
+    title: &str,
+    rows: Vec<(String, &ResolvedTag, Option<&str>)>,
+    on: &str,
+) -> Vec<Value> {
+    let (mut lamps, mut metrics) = (Vec::new(), Vec::new());
+    for (label, tag, unit) in rows {
+        match scalar(tag) {
+            None => {}
+            Some(ScalarType::Bool) => lamps.push(json!({
+                "label": label, "tag": tag.id, "active_color": on, "inactive_color": GREY,
+            })),
+            Some(ty) => {
+                let float = matches!(ty, ScalarType::Float32 | ScalarType::Float64);
+                metrics.push(json!({
+                    "label": label,
+                    "tag": tag.id,
+                    "unit": unit.unwrap_or_default(),
+                    "format": if float { "%.2f" } else { "%d" },
+                }));
+            }
+        }
+    }
+    let mut cards = Vec::new();
+    if !lamps.is_empty() {
+        cards.push(json!({
+            "type": "status_group", "id": format!("{id}_lamps"), "title": title, "items": lamps,
+        }));
+    }
+    if !metrics.is_empty() {
+        cards.push(json!({
+            "type": "metric_group", "id": format!("{id}_values"), "title": title, "metrics": metrics,
+        }));
+    }
+    cards
+}
+
+/// `review.md` 的內容。
+#[derive(Default)]
+struct Review {
+    buttons: String,
+    skipped: String,
+}
+
+impl Review {
+    fn button(&mut self, b: &Button, label: &str, tag: &str) {
+        let (mark, action) = (
+            if b.confirmed { 'x' } else { ' ' },
+            match b.action {
+                Action::Pulse => "按一下",
+                Action::Hold => "按住",
+                Action::Toggle => "開／關",
+            },
+        );
+        let confirm = if b.confirm { "要" } else { "不要" };
+        let _ = writeln!(
+            self.buttons,
+            "- [{mark}] `{}` {label}（`{tag}`）：{action}、權限 {}、二次確認 {confirm}、啟用條件 未設定",
+            b.pin, b.permission
+        );
+    }
+
+    fn skip(&mut self, pin: &str, label: &str, why: &str) {
+        let _ = writeln!(self.skipped, "- `{pin}` {label}：{why}");
+    }
+
+    fn render(&self, machine: &str, draft: bool) -> String {
+        let none = |s: &str| {
+            if s.is_empty() {
+                "（無）\n".to_owned()
+            } else {
+                s.to_owned()
+            }
+        };
+        let state = if draft {
+            "**草稿：含未簽核的按鈕，不可上線。**"
+        } else {
+            "未勾選的按鈕沒有產生。"
+        };
+        format!(
+            "# {machine} HMI 安全欄位審閱\n\n{state}\n要修改請改 `hmi/signoff.yaml` 後重新產生，不要改本檔。\n\n\
+             ## 按鈕\n\n{}\n## 沒有產生的操作接腳\n\n{}\n## 上線前必須解決\n\n\
+             - HMI 目前按下後只寫入 `true`，不會寫回 `false`。「按一下」與「按住」的按鈕在 HMI 支援放開之前，不可接到實機或 Runtime。\n",
+            none(&self.buttons),
+            none(&self.skipped)
+        )
+    }
+}

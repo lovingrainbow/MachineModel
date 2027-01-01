@@ -71,13 +71,21 @@ fn export(args: &Args) -> Result<(), i32> {
         }
     };
 
+    write_files(&args.out, files.into_iter().chain(local_types))
+}
+
+/// 寫出 `(相對路徑, 內容)`，並逐一列出檔名。
+pub(crate) fn write_files(
+    out: &Path,
+    files: impl IntoIterator<Item = (String, String)>,
+) -> Result<(), i32> {
     let write_error = |path: &Path, e: std::io::Error| {
         eprintln!("無法寫入 {}：{e}", path.display());
         2
     };
-    std::fs::create_dir_all(&args.out).map_err(|e| write_error(&args.out, e))?;
-    for (name, content) in files.into_iter().chain(local_types) {
-        let path = args.out.join(name);
+    std::fs::create_dir_all(out).map_err(|e| write_error(out, e))?;
+    for (name, content) in files {
+        let path = out.join(name);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| write_error(parent, e))?;
         }
@@ -109,7 +117,7 @@ fn local_types(machine: &Path) -> Result<Vec<(String, String)>, i32> {
 }
 
 /// 不覆蓋既有內容：輸出路徑必須不存在或是空資料夾。
-fn check_out(out: &Path) -> Result<(), i32> {
+pub(crate) fn check_out(out: &Path) -> Result<(), i32> {
     let problem = match std::fs::read_dir(out) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => format!("無法使用輸出資料夾 {}：{e}", out.display()),

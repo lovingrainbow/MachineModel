@@ -1521,6 +1521,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dfa686283ad6dd069f105e5ab091b04c62850d3e4cf5d67debad1933f55023df"
 
 [[package]]
+name = "hmi-export"
+version = "0.1.0"
+dependencies = [
+ "machine-model",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+]
+
+[[package]]
 name = "icu_collections"
 version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1916,6 +1926,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "encoding_rs",
+ "hmi-export",
  "intake",
  "io-sim",
  "machine-model",

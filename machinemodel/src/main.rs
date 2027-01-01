@@ -9,6 +9,7 @@ mod check;
 mod check_types;
 mod diff_vars;
 mod dump;
+mod export_hmi;
 mod export_st;
 mod intake_cmd;
 mod scaffold_st;
@@ -39,6 +40,8 @@ enum Command {
     WriteReport(write_report::Args),
     /// 依規格 §7 降階並匯出 ST。
     ExportSt(export_st::Args),
+    /// 產生 HMI 設定檔（標準頁與簽核清單）。
+    ExportHmi(export_hmi::Args),
     /// 檢查模擬行為與情境檔。
     SimCheck(sim_check::Args),
     /// 由類型檔產生空本體的 `.st` 骨架。
@@ -61,6 +64,7 @@ fn run() -> i32 {
         Command::CheckTypes(args) => check_types::run(&args),
         Command::WriteReport(args) => write_report::run(&args),
         Command::ExportSt(args) => export_st::run(&args),
+        Command::ExportHmi(args) => export_hmi::run(&args),
         Command::SimCheck(args) => sim_check::run(&args),
         Command::ScaffoldSt(args) => scaffold_st::run(&args),
         Command::DiffVars(args) => diff_vars::run(&args),
