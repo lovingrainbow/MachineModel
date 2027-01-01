@@ -5,19 +5,24 @@ plc1_X_CylExtLs,BOOL,X1,,否,氣缸伸出極限（plc1.X_CylExtLs）
 plc1_X_CylRetLs,BOOL,X2,,否,氣缸縮回極限（plc1.X_CylRetLs）
 plc1_Y_CylExt,BOOL,Y0,,否,伸出電磁閥（plc1.Y_CylExt）
 plc1_Y_CylRet,BOOL,Y1,,否,縮回電磁閥（plc1.Y_CylRet）
-plc1_M_Reset,BOOL,M0,,否,復歸（plc1.M_Reset）
+plc1_M_Reset,BOOL,M0,,否,異常復歸（plc1.M_Reset）
 plc1_M_MachineRunning,BOOL,M1,,否,機台運轉中（plc1.M_MachineRunning）
 plc1_M_EstopAlarm,BOOL,M2,,否,緊急停止警報（plc1.M_EstopAlarm）
+plc1_M_Pause,BOOL,M3,,否,暫停（plc1.M_Pause）
+plc1_M_Home,BOOL,M4,,否,原點復歸（plc1.M_Home）
+plc1_M_Manual,BOOL,M5,,否,手動模式（plc1.M_Manual）
 plc1_M_Start,BOOL,M10,,否,啟動（plc1.M_Start）
 plc1_M_Stop,BOOL,M11,,否,停止（plc1.M_Stop）
 plc1_M_StationRunning,BOOL,M12,,否,站運轉中（plc1.M_StationRunning）
 plc1_M_StationFault,BOOL,M13,,否,站異常（plc1.M_StationFault）
+plc1_M_StationAtHome,BOOL,M14,,否,站在原點（plc1.M_StationAtHome）
 plc1_M_CylManExt,BOOL,M20,,否,手動伸出（plc1.M_CylManExt）
 plc1_M_CylManRet,BOOL,M21,,否,手動縮回（plc1.M_CylManRet）
 plc1_M_CylAtExt,BOOL,M22,,否,已伸出（plc1.M_CylAtExt）
 plc1_M_CylErrExt,BOOL,M23,,否,伸出逾時（plc1.M_CylErrExt）
 plc1_M_CylErrRet,BOOL,M24,,否,縮回逾時（plc1.M_CylErrRet）
 plc1_D_DoneCount,DINT,D0,,否,完成次數（plc1.D_DoneCount）
+plc1_D_State,INT,D2,,否,機台狀態（0 停止 1 原點復歸 2 自動 3 暫停 4 異常 5 手動）（plc1.D_State）
 plc1_D_CylExtTime,INT,D10,3000,否,伸出逾時時間（plc1.D_CylExtTime）
 plc1_D_CylRetTime,INT,D11,3000,否,縮回逾時時間（plc1.D_CylRetTime）
 ctl_machine,ST_fx_machine,,,否,

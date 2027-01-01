@@ -1,27 +1,34 @@
 ctrl.error_fault := cyl.error_ext OR cyl.error_ret;
+ctrl.at_home := cyl.at_ret;
 
-IF ctrl.man_stop OR ctrl.error_fault OR NOT ctrl.ena_run THEN
+IF ctrl.error_fault OR NOT ctrl.ena_run THEN
     step := 0;
-ELSIF step = 0 THEN
-    // 啟動取上升緣，氣缸須在縮回端。
-    IF ctrl.man_start AND NOT start_prev AND cyl.at_ret THEN
-        step := 10;
-    END_IF;
-ELSIF step = 10 THEN
-    IF cyl.at_ext THEN
-        step := 20;
-    END_IF;
-ELSIF step = 20 THEN
-    IF cyl.at_ret THEN
-        ctrl.count_done := ctrl.count_done + 1;
-        step := 0;
+ELSIF ctrl.cmd_home THEN
+    step := 30;
+ELSIF step = 30 THEN
+    step := 0;
+ELSIF NOT ctrl.cmd_hold THEN
+    // 暫停時停在目前步序：進行中的動作做完，但不進下一步。
+    IF step = 0 THEN
+        IF ctrl.cmd_start AND cyl.at_ret THEN
+            step := 10;
+        END_IF;
+    ELSIF step = 10 THEN
+        IF cyl.at_ext THEN
+            step := 20;
+        END_IF;
+    ELSIF step = 20 THEN
+        IF cyl.at_ret THEN
+            ctrl.count_done := ctrl.count_done + 1;
+            step := 0;
+        END_IF;
     END_IF;
 END_IF;
-start_prev := ctrl.man_start;
 
 cyl.cmd_ext := step = 10;
-cyl.cmd_ret := step = 20;
+cyl.cmd_ret := step = 20 OR step = 30;
 cyl.cmd_reset := ctrl.cmd_reset;
-cyl.ena_ext := ctrl.ena_run;
-cyl.ena_ret := ctrl.ena_run;
-ctrl.at_running := step <> 0;
+cyl.ena_ext := ctrl.ena_run OR ctrl.ena_man;
+cyl.ena_ret := ctrl.ena_run OR ctrl.ena_man;
+cyl.ena_man := ctrl.ena_man;
+ctrl.at_running := step = 10 OR step = 20;

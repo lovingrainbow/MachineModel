@@ -8,6 +8,7 @@ VAR_INPUT
     cmd_reset : BOOL;
     ena_ext : BOOL;
     ena_ret : BOOL;
+    ena_man : BOOL;
     man_ext : BOOL;
     man_ret : BOOL;
     par_ext_time : INT;
@@ -31,6 +32,7 @@ s.cmd_ret := cmd_ret;
 s.cmd_reset := cmd_reset;
 s.ena_ext := ena_ext;
 s.ena_ret := ena_ret;
+s.ena_man := ena_man;
 s.man_ext := man_ext;
 s.man_ret := man_ret;
 s.par_ext_time := par_ext_time;

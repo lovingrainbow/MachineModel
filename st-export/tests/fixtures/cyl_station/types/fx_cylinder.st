@@ -17,9 +17,9 @@ VAR
     tmr_ret : TON;
 END_VAR
 
-// 自動指令或手動指令，且有允許條件；兩個方向同時要求時都不動作。
-req_ext := (ctrl.cmd_ext OR ctrl.man_ext) AND ctrl.ena_ext;
-req_ret := (ctrl.cmd_ret OR ctrl.man_ret) AND ctrl.ena_ret;
+// 自動指令，或手動模式下的手動指令，且有允許條件；兩個方向同時要求時都不動作。
+req_ext := (ctrl.cmd_ext OR ctrl.man_ext AND ctrl.ena_man) AND ctrl.ena_ext;
+req_ret := (ctrl.cmd_ret OR ctrl.man_ret AND ctrl.ena_man) AND ctrl.ena_ret;
 IF req_ext AND req_ret THEN
     req_ext := FALSE;
     req_ret := FALSE;

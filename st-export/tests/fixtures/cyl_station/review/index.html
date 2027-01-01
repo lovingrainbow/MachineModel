@@ -29,7 +29,7 @@
 </div>
 
 <h2>1. 氣缸模擬行為（對應 sim/fx_cylinder.yaml）</h2>
-<p>點按鈕改變電磁閥（field.out）。條件連續成立 <b>200 ms</b> 後，對應的極限感測器（field.in）才會變化；條件不成立時計時歸零，已變化的感測器保持不變（雙電控氣缸停在中途時兩個極限都是 false）。</p>
+<p>點按鈕改變電磁閥（field.out）。條件連續成立 <b>1000 ms</b> 後，對應的極限感測器（field.in）才會變化；條件不成立時計時歸零，已變化的感測器保持不變（雙電控氣缸停在中途時兩個極限都是 false）。</p>
 <div class="row">
   <div class="box">
     <div><button id="btnExt">valve_ext（伸出）</button> <span id="vExt" class="lamp"></span></div>
@@ -51,17 +51,22 @@
   <tr>
     <td>單次循環</td>
     <td>啟動 → 等伸出 → 等完成計數 +1 → 回到縮回到位</td>
-    <td>伸出時限 1 s、循環完成 5 s 內；完成後伸出／縮回輸出皆 OFF、無站故障</td>
+    <td>先軟體復歸；閥 1 s 內動作、循環完成 5 s 內；完成後伸出／縮回輸出皆 OFF、無站故障</td>
   </tr>
   <tr>
     <td>伸出感測器失效</td>
     <td>強制 lim_ext = false，啟動，伸出後應報警</td>
-    <td>3 s 內 <code>M_CylErrExt</code> 與 <code>M_StationFault</code> 成立；輸出 OFF；解除強制、復歸後報警清除</td>
+    <td>5 s 內 <code>M_CylErrExt</code> 與 <code>M_StationFault</code> 成立；輸出 OFF；解除強制、復歸後報警清除</td>
   </tr>
   <tr>
-    <td>緊急停止</td>
-    <td>運轉中 X_EstopOk 變 false</td>
-    <td>0.5 s 內輸出 OFF、<code>M_EstopAlarm</code> 成立；釋放後報警清除，輸出仍 OFF</td>
+    <td>緊急停止、軟體復歸、原點復歸</td>
+    <td>伸出途中 X_EstopOk 變 false，恢復後復歸，再原點復歸</td>
+    <td>0.5 s 內輸出 OFF、<code>M_EstopAlarm</code> 成立；迴路恢復後警報<b>仍在</b>，軟體復歸才清除；不在原點時啟動無效，原點復歸後才可啟動</td>
+  </tr>
+  <tr>
+    <td>暫停與繼續</td>
+    <td>伸出途中按暫停，再按啟動</td>
+    <td>伸出做完但不縮回；按啟動後縮回並完成循環</td>
   </tr>
   <tr>
     <td>全域 never</td>
@@ -73,9 +78,9 @@
 <h2>3. 請確認（勾選後按「複製結果」貼回給工程端）</h2>
 <table>
   <tr><th>項目</th><th>草稿內容</th><th>確認</th></tr>
-  <tr><td>伸出行程時間</td><td>200 ms（感測器延遲）</td><td><label><input type="checkbox" data-k="stroke"> 同意</label></td></tr>
-  <tr><td>情境 1～3 與 never</td><td>見第 2 節</td><td><label><input type="checkbox" data-k="scenarios"> 同意</label></td></tr>
-  <tr><td>通過時限（1 s／2 s／5 s／3 s／0.5 s）</td><td>見第 2 節</td><td><label><input type="checkbox" data-k="timeouts"> 同意</label></td></tr>
+  <tr><td>伸出行程時間</td><td>1000 ms（<code>sim/fx_cylinder.yaml</code> 的 <code>after_ms</code> 可改）</td><td>已決定（2027-01-01）<label hidden><input type="checkbox" data-k="stroke" checked></label></td></tr>
+  <tr><td>情境 1～4 與 never</td><td>見第 2 節</td><td><label><input type="checkbox" data-k="scenarios"> 同意</label></td></tr>
+  <tr><td>通過時限（1 s／2 s／5 s／3 s／0.5 s，逾時警報 5 s）</td><td>見第 2 節</td><td><label><input type="checkbox" data-k="timeouts"> 同意</label></td></tr>
   <tr><td>夾具只在 softPLC（STruC++）驗證，不代表實機</td><td>—</td><td><label><input type="checkbox" data-k="scope"> 同意</label></td></tr>
 </table>
 <p>意見：<br><textarea id="notes" rows="3" style="width:100%;"></textarea></p>
@@ -99,7 +104,7 @@
     document.getElementById("btnExt").className = STATE.valve_ext ? "on" : "";
     document.getElementById("btnRet").className = STATE.valve_ret ? "on" : "";
     const pending = [timers.ext && "lim_ext", timers.ret && "lim_ret"].filter(Boolean);
-    document.getElementById("timing").textContent = pending.length ? pending.join("、") + "（200 ms）" : "—";
+    document.getElementById("timing").textContent = pending.length ? pending.join("、") + "（1000 ms）" : "—";
   }
 
   // 規則與 sim/fx_cylinder.yaml 相同：when 連續成立 after_ms 後套用 set；不成立則計時歸零。
@@ -109,12 +114,12 @@
 
     if (extOn) {
       if (STATE.lim_ret) { STATE.lim_ret = false; log("immediately: lim_ret = false"); }
-      if (!timers.ext) timers.ext = setTimeout(() => { timers.ext = null; STATE.lim_ext = true; log("after 200 ms: lim_ext = true"); paint(); }, 200);
+      if (!timers.ext) timers.ext = setTimeout(() => { timers.ext = null; STATE.lim_ext = true; log("after 1000 ms: lim_ext = true"); paint(); }, 1000);
     } else if (timers.ext) { clearTimeout(timers.ext); timers.ext = null; }
 
     if (retOn) {
       if (STATE.lim_ext) { STATE.lim_ext = false; log("immediately: lim_ext = false"); }
-      if (!timers.ret) timers.ret = setTimeout(() => { timers.ret = null; STATE.lim_ret = true; log("after 200 ms: lim_ret = true"); paint(); }, 200);
+      if (!timers.ret) timers.ret = setTimeout(() => { timers.ret = null; STATE.lim_ret = true; log("after 1000 ms: lim_ret = true"); paint(); }, 1000);
     } else if (timers.ret) { clearTimeout(timers.ret); timers.ret = null; }
     paint();
   }

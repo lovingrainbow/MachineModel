@@ -37,7 +37,15 @@ fn all_fixture_scenarios_pass_in_order() {
     let mut plc = FakePlc::new();
     let scenarios = fixture();
     let names: Vec<&str> = scenarios.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, ["單次循環", "伸出感測器失效", "緊急停止"]);
+    assert_eq!(
+        names,
+        [
+            "單次循環",
+            "伸出感測器失效",
+            "緊急停止、軟體復歸、原點復歸",
+            "暫停與繼續"
+        ]
+    );
     for s in &scenarios {
         if let Err(f) = run_scenario(&mut sim, &mut plc, s, POLL) {
             panic!("{f}");
@@ -64,13 +72,14 @@ fn fault_injection_makes_single_cycle_fail() {
     let s = inline(concat!(
         "      - set: { plc1.X_EstopOk: true, plc1.D_CylExtTime: 500 }\n",
         "      - force: { unit: cyl1, pin: lim_ext, value: false }\n",
+        "      - set: { plc1.M_Reset: true }\n",
         "      - delay_ms: 50\n",
         "      - set: { plc1.M_Start: true }\n",
         "      - until: { plc1.D_DoneCount: 1 }\n",
         "        timeout_ms: 2000\n",
     ));
     let f = run_scenario(&mut sim(), &mut FakePlc::new(), &s, POLL).expect_err("應失敗");
-    assert_eq!(f.step, 5);
+    assert_eq!(f.step, 6);
     assert_eq!(f.actual, [("plc1.D_DoneCount".to_owned(), Value::Int(0))]);
 }
 
@@ -83,7 +92,7 @@ fn expect_failure_is_reported() {
 
 #[test]
 fn never_condition_is_checked_on_every_poll() {
-    let text = "never:\n  - { plc1.Y_CylExt: true }\nscenarios:\n  - name: 手動\n    steps:\n      - set: { plc1.X_EstopOk: true, plc1.D_CylExtTime: 1000, plc1.M_CylManExt: true }\n      - delay_ms: 100\n";
+    let text = "never:\n  - { plc1.Y_CylExt: true }\nscenarios:\n  - name: 手動\n    steps:\n      - set: { plc1.X_EstopOk: true, plc1.M_Reset: true, plc1.M_Manual: true, plc1.D_CylExtTime: 1000, plc1.M_CylManExt: true }\n      - delay_ms: 100\n";
     let s = load_scenarios(&[("x.yaml", text)]).expect("情境").remove(0);
     let f = run_scenario(&mut sim(), &mut FakePlc::new(), &s, POLL).expect_err("應失敗");
     assert_eq!((f.step, f.kind), (2, FailureKind::Never));
@@ -95,7 +104,7 @@ fn broken_plc_is_caught_by_the_estop_scenario() {
     let mut plc = FakePlc::new();
     plc.ignore_estop = true;
     let f = run_scenario(&mut sim(), &mut plc, &fixture()[2], POLL).expect_err("應失敗");
-    assert_eq!(f.scenario, "緊急停止");
+    assert_eq!(f.scenario, "緊急停止、軟體復歸、原點復歸");
     assert_eq!(f.kind, FailureKind::Timeout);
 }
 
@@ -127,16 +136,16 @@ fn forced_value_wins_over_set_and_unforce_restores_it() {
 
 #[test]
 fn transition_timer_restarts_when_condition_drops() {
-    // 伸出 150 ms、放開、再伸出 150 ms：不累計，未到位。
+    // 伸出 700 ms、放開、再伸出 700 ms（動作時間 1000 ms）：不累計，未到位。
     let s = inline(concat!(
-        "      - set: { plc1.X_EstopOk: true, plc1.D_CylExtTime: 5000, plc1.M_CylManExt: true }\n",
-        "      - delay_ms: 150\n",
+        "      - set: { plc1.X_EstopOk: true, plc1.M_Reset: true, plc1.M_Manual: true, plc1.D_CylExtTime: 5000, plc1.M_CylManExt: true }\n",
+        "      - delay_ms: 700\n",
         "      - set: { plc1.M_CylManExt: false }\n",
         "      - delay_ms: 50\n",
         "      - set: { plc1.M_CylManExt: true }\n",
-        "      - delay_ms: 150\n",
+        "      - delay_ms: 700\n",
         "      - expect: { plc1.X_CylExtLs: false, plc1.X_CylRetLs: false }\n",
-        "      - delay_ms: 100\n",
+        "      - delay_ms: 400\n",
         "      - expect: { plc1.X_CylExtLs: true }\n",
     ));
     if let Err(f) = run_scenario(&mut sim(), &mut FakePlc::new(), &s, POLL) {

@@ -15,6 +15,7 @@ ctrl:
   cmd_reset: {}
   ena_ext: {}
   ena_ret: {}
+  ena_man: {}
   man_ext: { label: 伸出 }
   man_ret: { label: 縮回 }
   at_ext: {}

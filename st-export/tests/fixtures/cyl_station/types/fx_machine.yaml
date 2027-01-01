@@ -1,12 +1,18 @@
-# 行為驗證用夾具類型，不是標準類型。
+# 行為驗證用夾具類型，不是標準類型。簡化版機台框架（狀態表見 docs/machine-framework.md）。
 id: fx_machine
 version: 1
-title: 夾具：機台根
+title: 夾具：機台根（簡化版框架）
 field:
   in:
     estop_ok: { type: bool }
 ctrl:
-  man_reset: { label: 復歸 }
+  man_start: { label: 啟動 }
+  man_stop: { label: 停止 }
+  man_pause: { label: 暫停 }
+  man_home: { label: 原點復歸 }
+  man_reset: { label: 異常復歸 }
+  man_manual: { label: 手動模式 }
+  at_state: { type: int16 }
   at_running: {}
   error_estop: { message: 緊急停止 }
 parts:

@@ -1,7 +1,7 @@
 # Inovance H5U／Easy 匯出（備用路徑，未經實機驗證）
 
 ```
-來源指紋：b51c28089afb57de
+來源指紋：cf7a1015f2b904fd
 類型版本：fx_cylinder 1、fx_machine 1、fx_station 1
 實機驗證：未做（未經實機驗證）
 ```

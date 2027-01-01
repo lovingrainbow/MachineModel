@@ -140,7 +140,7 @@ fn every_local_variable_is_listed_in_the_tables() {
         "fx_cylinder,VAR,tmr_ext,TON,,否",
         "fx_cylinder,VAR,tmr_ret,TON,,否",
         "fx_station,VAR,step,INT,,否",
-        "fx_station,VAR,start_prev,BOOL,,否",
+        "fx_machine,VAR,start_prev,BOOL,,否",
     ] {
         assert!(csv.contains(row), "{row}\n{csv}");
         let cells = row.split(',').collect::<Vec<_>>().join(" | ");
@@ -153,8 +153,8 @@ fn local_initial_values_arrays_and_retain_are_carried() {
     let catalog = catalog(&|name, t| {
         if name == "fx_station.st" {
             t.replace(
-                "    start_prev : BOOL;\nEND_VAR",
-                "    start_prev : BOOL := TRUE;\n    buf : ARRAY[0..3] OF INT;\n    \
+                "原點復歸中\nEND_VAR",
+                "原點復歸中\n    start_prev : BOOL := TRUE;\n    buf : ARRAY[0..3] OF INT;\n    \
                  note : STRING[20] := 'a;b';\nEND_VAR\nVAR RETAIN\n    total : DINT := 5;\nEND_VAR",
             )
         } else {
@@ -193,7 +193,7 @@ fn unsupported_local_type_is_u25() {
 #[test]
 fn unsupported_tag_type_is_u25() {
     let catalog = catalog(&|name, t| {
-        if name == "fx_cylinder.yaml" {
+        if matches!(name, "fx_cylinder.yaml" | "fx_machine.yaml") {
             t.replace("type: int16", "type: uint16")
         } else {
             t

@@ -1,10 +1,12 @@
 (* 草稿：以下預期行為由 AI 起草，尚待使用者確認，不代表已認可的規格。 *)
 
-TEST '手動伸出需要允許條件'
+TEST '手動伸出需要手動模式與允許條件'
   VAR w : wrap_fx_cylinder; END_VAR
   w(man_ext := TRUE, ena_ext := FALSE, lim_ret := TRUE, par_ext_time := 1000);
   ASSERT_FALSE(w.valve_ext);
-  w(man_ext := TRUE, ena_ext := TRUE);
+  w(ena_ext := TRUE);
+  ASSERT_FALSE(w.valve_ext);
+  w(ena_man := TRUE);
   ASSERT_TRUE(w.valve_ext);
   ASSERT_FALSE(w.valve_ret);
   ASSERT_TRUE(w.at_ret);
@@ -47,7 +49,7 @@ END_TEST
 
 TEST '縮回逾時'
   VAR w : wrap_fx_cylinder; END_VAR
-  w(man_ret := TRUE, ena_ret := TRUE, par_ret_time := 300);
+  w(man_ret := TRUE, ena_man := TRUE, ena_ret := TRUE, par_ret_time := 300);
   ASSERT_TRUE(w.valve_ret);
   ADVANCE_TIME(400000000);
   w();

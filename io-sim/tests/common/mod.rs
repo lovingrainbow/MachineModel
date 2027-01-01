@@ -51,8 +51,11 @@ const SCAN: Duration = Duration::from_millis(10);
 pub struct FakePlc {
     pub tags: BTreeMap<String, Value>,
     now: Duration,
+    state: i64,
+    /// 啟動、暫停、原點復歸、異常復歸的前次值
+    prev: [bool; 4],
+    estop_alarm: bool,
     step: i32,
-    start_prev: bool,
     error_ext: bool,
     error_ret: bool,
     ext_since: Option<Duration>,
@@ -93,31 +96,62 @@ impl FakePlc {
 
     fn scan(&mut self) {
         let estop_ok = self.bit("X_EstopOk") || self.ignore_estop;
-        let reset = self.bit("M_Reset");
-        // fx_station（讀上一次掃描的氣缸狀態）
+        let stopped = self.bit("M_Stop");
+        let manual = self.bit("M_Manual");
+        let level = ["M_Start", "M_Pause", "M_Home", "M_Reset"].map(|id| self.bit(id));
+        let [start, pause, home, reset] = std::array::from_fn(|i| level[i] && !self.prev[i]);
+        self.prev = level;
+        // fx_machine（讀上一次掃描的站與氣缸狀態）
         let fault = self.error_ext || self.error_ret;
-        let start = self.bit("M_Start");
-        if self.bit("M_Stop") || fault || !estop_ok {
-            self.step = 0;
-        } else if self.step == 0 {
-            if start && !self.start_prev && self.at_ret {
-                self.step = 10;
+        self.estop_alarm = !estop_ok || (self.estop_alarm && !reset);
+        let mut cmd_start = false;
+        self.state = match self.state {
+            _ if self.estop_alarm || fault => 4,
+            4 => 0,
+            5 => i64::from(manual) * 5,
+            _ if stopped => 0,
+            0 if manual => 5,
+            0 if home => 1,
+            0 if start && self.at_ret => {
+                cmd_start = true;
+                2
             }
-        } else if self.step == 10 {
-            if self.at_ext {
-                self.step = 20;
-            }
-        } else if self.at_ret {
-            let n = self.int("D_DoneCount") + 1;
-            self.put("D_DoneCount", Value::Int(n));
+            1 if self.at_ret => 0,
+            2 if self.step == 0 => 0,
+            2 if pause => 3,
+            3 if start => 2,
+            same => same,
+        };
+        let ena_run = (1..=3).contains(&self.state);
+        let ena_man = self.state == 5;
+        // fx_station
+        if fault || !ena_run {
             self.step = 0;
+        } else if self.state == 1 {
+            self.step = 30;
+        } else if self.step == 30 {
+            self.step = 0;
+        } else if self.state != 3 {
+            if self.step == 0 {
+                if cmd_start && self.at_ret {
+                    self.step = 10;
+                }
+            } else if self.step == 10 {
+                if self.at_ext {
+                    self.step = 20;
+                }
+            } else if self.at_ret {
+                let n = self.int("D_DoneCount") + 1;
+                self.put("D_DoneCount", Value::Int(n));
+                self.step = 0;
+            }
         }
-        self.start_prev = start;
+        let running = self.step == 10 || self.step == 20;
         // fx_cylinder
         let lim_ext = self.bit("X_CylExtLs");
         let lim_ret = self.bit("X_CylRetLs");
-        let mut req_ext = (self.step == 10 || self.bit("M_CylManExt")) && estop_ok;
-        let mut req_ret = (self.step == 20 || self.bit("M_CylManRet")) && estop_ok;
+        let mut req_ext = self.step == 10 || (self.bit("M_CylManExt") && ena_man);
+        let mut req_ret = self.step >= 20 || (self.bit("M_CylManRet") && ena_man);
         if req_ext && req_ret {
             req_ext = false;
             req_ret = false;
@@ -149,9 +183,11 @@ impl FakePlc {
             "M_StationFault",
             Value::Bool(self.error_ext || self.error_ret),
         );
-        self.put("M_StationRunning", Value::Bool(self.step != 0));
-        self.put("M_MachineRunning", Value::Bool(self.step != 0));
-        self.put("M_EstopAlarm", Value::Bool(!estop_ok));
+        self.put("M_StationRunning", Value::Bool(running));
+        self.put("M_StationAtHome", Value::Bool(self.at_ret));
+        self.put("M_MachineRunning", Value::Bool(self.state == 2));
+        self.put("M_EstopAlarm", Value::Bool(self.estop_alarm));
+        self.put("D_State", Value::Int(self.state));
     }
 }
 

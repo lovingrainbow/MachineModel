@@ -12,7 +12,15 @@ fx_cylinder,VAR,tmr_ret,TON,,否
 fx_machine,IN,estop_ok,BOOL,,否
 fx_machine,INOUT,ctrl,ST_fx_machine,,否
 fx_machine,INOUT,stn,ST_fx_station,,否
+fx_machine,VAR,state,INT,,否
+fx_machine,VAR,start_prev,BOOL,,否
+fx_machine,VAR,pause_prev,BOOL,,否
+fx_machine,VAR,home_prev,BOOL,,否
+fx_machine,VAR,reset_prev,BOOL,,否
+fx_machine,VAR,start_edge,BOOL,,否
+fx_machine,VAR,pause_edge,BOOL,,否
+fx_machine,VAR,home_edge,BOOL,,否
+fx_machine,VAR,reset_edge,BOOL,,否
 fx_station,INOUT,ctrl,ST_fx_station,,否
 fx_station,INOUT,cyl,ST_fx_cylinder,,否
 fx_station,VAR,step,INT,,否
-fx_station,VAR,start_prev,BOOL,,否
