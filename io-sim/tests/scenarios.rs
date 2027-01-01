@@ -45,7 +45,8 @@ fn all_fixture_scenarios_pass_in_order() {
             "立即停止",
             "伸出感測器失效",
             "緊急停止、軟體復歸、原點復歸",
-            "暫停與繼續"
+            "暫停與繼續",
+            "手動伸出，放開即停"
         ]
     );
     for s in &scenarios {

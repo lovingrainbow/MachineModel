@@ -2,7 +2,7 @@
 //!
 //! 這裡的檢查是程式碼版；`schema` feature 之後會用 JSON Schema 再驗一次，兩者必須一致。
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::diag::Diagnostic;
 use crate::naming::{self, Prefix};
@@ -56,6 +56,22 @@ pub struct CtrlPin {
     pub max: Option<f64>,
     pub default: Option<Scalar>,
     pub message: Option<String>,
+    /// 寫入模式，只用於 bool 的 `man_` 接腳；省略時只能直接寫值。
+    pub action: Option<WriteAction>,
+}
+
+/// bool 操作接腳的寫入模式（規格 §5），由執行端照做。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WriteAction {
+    /// 點動：寫 ON，固定時間後自動寫 OFF。
+    Pulse,
+    /// 按住期間為 ON；放開或訊號中斷即寫 OFF。
+    Jog,
+    /// SET／RESET：寫入後保持。
+    Latch,
+    /// 執行端定時反轉，供 PLC 判斷通訊中斷；不接受外部寫入。
+    Heartbeat,
 }
 
 impl CtrlPin {
@@ -303,6 +319,14 @@ fn check_structure(t: &UnitType) -> Vec<Diagnostic> {
                     }
                 }
             },
+        }
+        if pin.action.is_some() && (prefix != Prefix::Man || pin.type_text(prefix) != Some("bool"))
+        {
+            out.push(Diagnostic::error(
+                "SC3",
+                &loc,
+                "`action` 只能用於型別為 bool 的 `man_` 接腳",
+            ));
         }
         if prefix == Prefix::Par {
             for (field, present) in [

@@ -171,7 +171,7 @@ parts: {}
 - `ctrl`：控制介面，扁平 map，名稱必須是 `<前綴>_<功能>[_<細節>]`。前綴決定方向與語意（§5）。`ctrl.in` 與 `ctrl.out` 不分組，方向由前綴決定。
 - `parts`：map，part 名 → Unit 類型 id。對應 IEC 的 `VAR_IN_OUT`。
 - `type` 值的解析：標量詞彙 → Tag 槽位；否則視為 Unit 類型 id → Unit 槽位（僅 `parts` 內允許）。
-- 接腳可選屬性：`type`（有預設者可省略）、`label`、`unit`、`min`、`max`、`default`、`message`。各前綴實際允許的屬性由 §4.2 的 Schema 把關：`min`、`max`、`default` 只用於 `par_`；`message` 只用於 `error_`（且必填）；`unit`、`label` 可用於任何 ctrl 腳；`field` 腳只允許 `type`、`required`、`label`、`unit`。`kind`、`level`、`reset`、`role` 是舊版留下的屬性，本版已移除，出現即為未知欄位。
+- 接腳可選屬性：`type`（有預設者可省略）、`label`、`unit`、`min`、`max`、`default`、`message`、`action`。各前綴實際允許的屬性由 §4.2 的 Schema 把關：`min`、`max`、`default` 只用於 `par_`；`message` 只用於 `error_`（且必填）；`action` 只用於型別為 bool 的 `man_`（§5）；`unit`、`label` 可用於任何 ctrl 腳；`field` 腳只允許 `type`、`required`、`label`、`unit`。`kind`、`level`、`reset`、`role` 是舊版留下的屬性，本版已移除，出現即為未知欄位。
 - 同名後綴形成「功能」（上例 `ext`）：`man_ext`＝按鈕、`ena_ext`＝允許條件、`at_ext`＝狀態燈、`error_ext`＝警報、`par_ext_*`＝參數頁。HMI 由此導出操作，不另寫 `operations`。
 
 ### 4.2 類型檔 JSON Schema（規範性）
@@ -227,6 +227,17 @@ Schema 由命名規則表（§5）產生，不手寫。檔案：`standards/schem
 | `msg` | out | message | 否 | 選擇性 | `type`（`string:N`） |
 
 未寫 `type` 時的預設型別：`count` 為 `int32`，`cmd`、`man`、`ena`、`at`、`sts`、`error` 為 `bool`；`par`、`pv`、`msg` 必須寫 `type`。
+
+寫入模式：bool 的 `man_*` 接腳可加選填屬性 `action`，由執行端（DataService）照做，寫法不由 HMI 決定：
+
+| `action` | 允許的操作 | 執行端行為 |
+|---|---|---|
+| `pulse`（點動） | 按一下 | 寫 ON，固定時間後自動寫 OFF |
+| `jog` | 按住 | 持續收到訊號期間為 ON；放開或訊號中斷即寫 OFF |
+| `latch` | SET／RESET | 寫 ON 或 OFF 並保持 |
+| `heartbeat` | 無（只由執行端寫） | 定時反轉，供 PLC 判斷通訊是否中斷 |
+
+省略 `action` 時只能直接寫值。同一 Tag 的多個接腳 `action` 必須相同（U11）。PLC 應在心跳中斷時自行關閉 JOG 動作：執行端當機或斷線時無法寫 OFF。
 
 模式：`man_mode`（int16，HMI 寫入，操作候選）與 `at_mode`（FB 回報實際模式，非候選）。FB 不得寫入 `man_*`／`par_*`，故 `ctrl` 中沒有 `inout`；`inout` 只出現在 `parts`。
 

@@ -39,13 +39,25 @@ fn string_n_only() -> Value {
 }
 
 /// 每個前綴一條 schema，呼叫者以 `Prefix::ALL` 遍歷組裝。
-/// 接腳只有 `type`、`label`、`unit`（與 `par_` 的 min／max／default、`error_` 的 message）；
+/// 接腳只有 `type`、`label`、`unit`（與 `man_` 的 action、`par_` 的 min／max／default、`error_` 的 message）；
 /// 其餘屬性由 `additionalProperties: false` 擋下。
 fn per_prefix(prefix: Prefix) -> Value {
     let label = serde_json::json!({ "type": "string" });
     let unit = serde_json::json!({ "type": "string" });
     match prefix {
-        Prefix::Cmd | Prefix::Man | Prefix::Ena | Prefix::At | Prefix::Sts | Prefix::Count => {
+        Prefix::Man => serde_json::json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "type": type_any(),
+                "label": label,
+                "unit": unit,
+                "action": { "enum": ["pulse", "jog", "latch", "heartbeat"] },
+            },
+            "if": { "required": ["action"] },
+            "then": { "properties": { "type": { "enum": ["bool"] } } },
+        }),
+        Prefix::Cmd | Prefix::Ena | Prefix::At | Prefix::Sts | Prefix::Count => {
             serde_json::json!({
                 "type": "object",
                 "additionalProperties": false,

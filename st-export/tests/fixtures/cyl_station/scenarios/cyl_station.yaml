@@ -247,3 +247,41 @@ scenarios:
       - set: { plc1.M_CycleStop: false }
       - until: { plc1.M_StationAtHome: true, plc1.M_StationRunning: false, plc1.D_State: 0 }
         timeout_ms: 3000
+  - name: 手動伸出，放開即停
+    steps:
+      - set:
+          plc1.X_EstopOk: true
+          plc1.M_Reset: false
+          plc1.M_Start: false
+          plc1.M_Stop: false
+          plc1.M_CycleStop: false
+          plc1.M_Pause: false
+          plc1.M_Home: false
+          plc1.M_Manual: false
+          plc1.M_CylManExt: false
+          plc1.M_CylManRet: false
+          plc1.D_CylExtTime: 3000
+          plc1.D_CylRetTime: 3000
+      - delay_ms: 100
+      - set: { plc1.M_Reset: true }
+      - until: { plc1.M_EstopAlarm: false, plc1.M_StationFault: false, plc1.D_State: 0 }
+        timeout_ms: 1000
+      - set: { plc1.M_Reset: false }
+      - until: { plc1.M_StationAtHome: true }
+        timeout_ms: 1000
+      - set: { plc1.M_Manual: true }
+      - until: { plc1.D_State: 5, plc1.M_CommOk: true }
+        timeout_ms: 2000
+      - set: { plc1.M_CylManExt: true }
+      - until: { plc1.Y_CylExt: true }
+        timeout_ms: 1000
+      # 按住期間持續動作
+      - delay_ms: 700
+      - expect: { plc1.Y_CylExt: true }
+      - set: { plc1.M_CylManExt: false }
+      - until: { plc1.Y_CylExt: false }
+        timeout_ms: 500
+      - expect: { plc1.X_CylExtLs: false, plc1.M_StationAtHome: false }
+      - set: { plc1.M_Manual: false }
+      - until: { plc1.D_State: 0 }
+        timeout_ms: 1000

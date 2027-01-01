@@ -232,3 +232,22 @@ fn u14_is_a_warning_not_an_error() {
     assert_eq!(diags.len(), 1);
     assert!(!diags[0].is_error());
 }
+
+#[test]
+fn u11_rejects_different_actions_on_one_tag() {
+    let check = |second: &str| {
+        let ty = format!(
+            "id: two\nversion: 1\ntitle: T\nctrl:\n  man_a: {{ action: pulse }}\n  man_b: {{ action: {second} }}\n"
+        );
+        let catalog = machine_model::catalog::UnitCatalog::standard()
+            .with_local(&[("two.yaml", &ty)])
+            .expect("類型")
+            .0;
+        let machine = "schema_version: 2\nmachine:\n  id: m\n  plcs:\n  - {id: plc1, family: inovance_easy_tcp}\ntags:\n- {id: plc1.G, address: M1, type: bool}\nunits:\n- {id: machine, type: two, type_version: 1, bind: {man_a: plc1.G, man_b: plc1.G}}\n";
+        machine_model::load_checked(machine, &catalog)
+            .err()
+            .map(|d| d.iter().map(|d| d.code).collect::<Vec<_>>())
+    };
+    assert_eq!(check("pulse"), None);
+    assert_eq!(check("jog"), Some(vec!["U11"]));
+}

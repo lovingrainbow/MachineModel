@@ -6,13 +6,15 @@ field:
   in:
     estop_ok: { type: bool }
 ctrl:
-  man_start: { label: 啟動 }
-  man_stop: { label: 立即停止 }
-  man_cycle_stop: { label: 循環停止 }
-  man_pause: { label: 暫停 }
-  man_home: { label: 原點復歸 }
-  man_reset: { label: 異常復歸 }
-  man_manual: { label: 手動模式 }
+  man_start: { label: 啟動, action: pulse }
+  man_stop: { label: 立即停止, action: pulse }
+  man_cycle_stop: { label: 循環停止, action: pulse }
+  man_pause: { label: 暫停, action: pulse }
+  man_home: { label: 原點復歸, action: pulse }
+  man_reset: { label: 異常復歸, action: pulse }
+  man_manual: { label: 手動模式, action: latch }
+  man_heartbeat: { label: 通訊心跳, action: heartbeat }
+  at_comm_ok: {}
   at_state: { type: int16 }
   at_running: {}
   at_stopping: {}

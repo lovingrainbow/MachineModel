@@ -8,6 +8,17 @@ pause_prev := ctrl.man_pause;
 home_prev := ctrl.man_home;
 reset_prev := ctrl.man_reset;
 
+// 通訊監看：心跳 2 秒沒有變化即視為通訊中斷。上電後要先看到一次變化才算正常。
+heartbeat_edge := ctrl.man_heartbeat <> heartbeat_prev;
+heartbeat_prev := ctrl.man_heartbeat;
+tmr_comm(IN := NOT heartbeat_edge, PT := INT_TO_TIME(2000));
+IF heartbeat_edge THEN
+    comm_ok := TRUE;
+ELSIF tmr_comm.Q THEN
+    comm_ok := FALSE;
+END_IF;
+ctrl.at_comm_ok := comm_ok;
+
 // 急停警報鎖住；迴路恢復正常後，還要按異常復歸才解除。
 IF NOT estop_ok THEN
     ctrl.error_estop := TRUE;
@@ -62,7 +73,8 @@ END_IF;
 stop_req := (stop_req OR ctrl.man_cycle_stop) AND (state = 2 OR state = 3);
 
 stn.ena_run := state = 1 OR state = 2 OR state = 3;
-stn.ena_man := state = 5;
+// 通訊中斷時上位無法放開 JOG，由 PLC 關閉手動動作；自動流程不依賴上位，不受影響。
+stn.ena_man := state = 5 AND comm_ok;
 stn.cmd_home := state = 1;
 stn.cmd_hold := state = 3;
 ctrl.at_state := state;

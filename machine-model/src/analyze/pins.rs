@@ -9,7 +9,7 @@ use crate::family::{ClassProfile, Family};
 use crate::naming::{BindPolicy, Prefix};
 use crate::schema::{BindRef, MachineModel, Plc, Tag, classify_bind, split_id};
 use crate::types::DataType;
-use crate::unit_type::PinRef;
+use crate::unit_type::{PinRef, WriteAction};
 
 struct BoundPin<'a> {
     loc: String,
@@ -19,6 +19,7 @@ struct BoundPin<'a> {
     prefix: Option<Prefix>,
     write_candidate: bool,
     ty: &'a str,
+    action: Option<WriteAction>,
 }
 
 pub(super) fn check(m: &MachineModel, catalog: &UnitCatalog, out: &mut Vec<Diagnostic>) {
@@ -100,6 +101,10 @@ pub(super) fn check(m: &MachineModel, catalog: &UnitCatalog, out: &mut Vec<Diagn
                 prefix,
                 write_candidate,
                 ty: pin_type.unwrap_or_default(),
+                action: match pin {
+                    PinRef::Ctrl(_, c) => c.action,
+                    _ => None,
+                },
             });
 
             if let (Some(want), Ok(have)) = (pin_type, DataType::parse(&tag.ty)) {
@@ -234,6 +239,15 @@ pub(super) fn check(m: &MachineModel, catalog: &UnitCatalog, out: &mut Vec<Diagn
                 "U11",
                 format!("tags[{tag_id}]"),
                 format!("同一個 Tag 被型別不同的接腳綁定（{who}）"),
+            ));
+        }
+
+        // 5. 寫入模式必須一致：否則執行端無法決定要不要自動放開
+        if us.iter().any(|u| u.action != us[0].action) {
+            out.push(Diagnostic::error(
+                "U11",
+                format!("tags[{tag_id}]"),
+                format!("同一個 Tag 被寫入模式（action）不同的接腳綁定（{who}）"),
             ));
         }
     }

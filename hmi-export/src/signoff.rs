@@ -18,22 +18,10 @@ pub struct Signoff {
 pub struct Button {
     /// `<單元 id>.<接腳>`。
     pub pin: String,
-    pub action: Action,
     pub permission: String,
     pub confirm: bool,
     /// 人是否已確認這一列。
     pub confirmed: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Action {
-    /// 按一下：寫 `true` 再寫回 `false`。
-    Pulse,
-    /// 按住期間為 `true`。
-    Hold,
-    /// 開、關兩個按鈕。
-    Toggle,
 }
 
 impl Signoff {

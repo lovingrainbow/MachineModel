@@ -123,3 +123,14 @@ fn schema_diagnostics_are_traditional_chinese_with_location() {
     assert!(text.starts_with("[SC"), "{text}");
     assert!(text.contains("types[t].ctrl[lim_ext]"), "{text}");
 }
+
+#[test]
+fn action_is_only_for_bool_man_pins() {
+    for action in ["pulse", "jog", "latch", "heartbeat"] {
+        both_pass(&with(&format!("  man_start: {{ action: {action} }}\n")));
+    }
+    both_pass(&with("  man_start: { type: bool, action: pulse }\n"));
+    both_fail(&with("  man_start: { action: toggle }\n"));
+    both_fail(&with("  man_mode: { type: int16, action: latch }\n"));
+    both_fail(&with("  at_start: { action: pulse }\n"));
+}

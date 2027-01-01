@@ -178,7 +178,20 @@
         },
         "^man_": {
           "additionalProperties": false,
+          "if": {
+            "required": [
+              "action"
+            ]
+          },
           "properties": {
+            "action": {
+              "enum": [
+                "pulse",
+                "jog",
+                "latch",
+                "heartbeat"
+              ]
+            },
             "label": {
               "type": "string"
             },
@@ -209,6 +222,15 @@
             },
             "unit": {
               "type": "string"
+            }
+          },
+          "then": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "bool"
+                ]
+              }
             }
           },
           "type": "object"

@@ -1,7 +1,7 @@
 # Inovance H5U／Easy 匯出（備用路徑，未經實機驗證）
 
 ```
-來源指紋：96bccfad59bb4007
+來源指紋：461064255fbec34e
 類型版本：fx_cylinder 1、fx_machine 1、fx_station 1
 實機驗證：未做（未經實機驗證）
 ```
@@ -40,5 +40,7 @@
 
 - [EXPORT] types[fx_cylinder].st：`tmr_ext` 是 TON；手冊只列出 TPR／TONR／TOFR／TACR，TON 能否編譯與語意未確認
 - [EXPORT] types[fx_cylinder].st：`tmr_ret` 是 TON；手冊只列出 TPR／TONR／TOFR／TACR，TON 能否編譯與語意未確認
+- [EXPORT] types[fx_machine].st：`tmr_comm` 是 TON；手冊只列出 TPR／TONR／TOFR／TACR，TON 能否編譯與語意未確認
 - [EXPORT] tags[plc1.M_Reset]：位址 M0：手冊 §7.2.1 寫一般程式只可使用 M1～M7999，請確認
 - [EXPORT] types[fx_cylinder].st：本體使用 `INT_TO_TIME`；手冊未列出（手冊定時器的 PT 是 ms 數值），需人工改寫或確認
+- [EXPORT] types[fx_machine].st：本體使用 `INT_TO_TIME`；手冊未列出（手冊定時器的 PT 是 ms 數值），需人工改寫或確認

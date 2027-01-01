@@ -100,6 +100,8 @@ TEST '只有停止時能進手動，手動時不能啟動'
   w(man_stop := TRUE, stn_at_running := FALSE);
   w(man_stop := FALSE);
   ASSERT_EQ(w.at_state, 5);
+  ASSERT_FALSE(w.stn_ena_man);
+  w(man_heartbeat := TRUE);
   ASSERT_TRUE(w.stn_ena_man);
   ASSERT_FALSE(w.stn_ena_run);
   w(man_start := TRUE);
@@ -119,4 +121,36 @@ TEST '站異常進入異常狀態，異常清除後回停止'
   ASSERT_FALSE(w.error_estop);
   w(stn_error_fault := FALSE, stn_at_running := FALSE);
   ASSERT_EQ(w.at_state, 0);
+END_TEST
+
+TEST '心跳中斷 2 秒即關閉手動動作，恢復後才開放'
+  VAR w : wrap_fx_machine; END_VAR
+  w(estop_ok := TRUE, man_manual := TRUE);
+  ASSERT_FALSE(w.at_comm_ok);
+  w(man_heartbeat := TRUE);
+  ASSERT_TRUE(w.at_comm_ok);
+  ASSERT_TRUE(w.stn_ena_man);
+  w();
+  ADVANCE_TIME(1900000000);
+  w();
+  ASSERT_TRUE(w.stn_ena_man);
+  ADVANCE_TIME(200000000);
+  w();
+  ASSERT_FALSE(w.at_comm_ok);
+  ASSERT_FALSE(w.stn_ena_man);
+  ASSERT_EQ(w.at_state, 5);
+  w(man_heartbeat := FALSE);
+  ASSERT_TRUE(w.at_comm_ok);
+  ASSERT_TRUE(w.stn_ena_man);
+END_TEST
+
+TEST '心跳中斷不影響自動流程'
+  VAR w : wrap_fx_machine; END_VAR
+  w(estop_ok := TRUE, stn_at_home := TRUE, man_start := TRUE);
+  w(man_start := FALSE, stn_at_running := TRUE);
+  ADVANCE_TIME(3000000000);
+  w();
+  ASSERT_FALSE(w.at_comm_ok);
+  ASSERT_EQ(w.at_state, 2);
+  ASSERT_TRUE(w.stn_ena_run);
 END_TEST

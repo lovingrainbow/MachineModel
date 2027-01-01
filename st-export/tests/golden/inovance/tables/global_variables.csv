@@ -13,6 +13,8 @@ plc1_M_Home,BOOL,M4,,否,原點復歸（plc1.M_Home）
 plc1_M_Manual,BOOL,M5,,否,手動模式（plc1.M_Manual）
 plc1_M_CycleStop,BOOL,M6,,否,循環停止（plc1.M_CycleStop）
 plc1_M_CycleStopping,BOOL,M7,,否,循環停止中（plc1.M_CycleStopping）
+plc1_M_Heartbeat,BOOL,M8,,否,通訊心跳（plc1.M_Heartbeat）
+plc1_M_CommOk,BOOL,M9,,否,上位通訊正常（plc1.M_CommOk）
 plc1_M_Start,BOOL,M10,,否,啟動（plc1.M_Start）
 plc1_M_Stop,BOOL,M11,,否,立即停止（plc1.M_Stop）
 plc1_M_StationRunning,BOOL,M12,,否,站運轉中（plc1.M_StationRunning）

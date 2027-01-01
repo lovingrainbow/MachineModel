@@ -64,7 +64,7 @@ TEST '整包：手動動作、緊急停止、軟體復歸、原點復歸'
   m(plc1_M_Reset := FALSE);
   m();
   ASSERT_FALSE(m.plc1_Y_CylExt);
-  m(plc1_M_Manual := TRUE);
+  m(plc1_M_Manual := TRUE, plc1_M_Heartbeat := TRUE);
   m(); m(); m();
   ASSERT_TRUE(m.plc1_Y_CylExt);
   m(plc1_X_EstopOk := FALSE);

@@ -195,6 +195,8 @@ impl FakePlc {
         self.put("M_MachineRunning", Value::Bool(self.state == 2));
         self.put("M_EstopAlarm", Value::Bool(self.estop_alarm));
         self.put("M_CycleStopping", Value::Bool(self.stop_req));
+        // 假 PLC 不模擬心跳逾時，一律視為通訊正常。
+        self.put("M_CommOk", Value::Bool(true));
         self.put("D_State", Value::Int(self.state));
     }
 }

@@ -12,6 +12,8 @@ plc1_M_Home,BOOL,M4,plc1.M_Home
 plc1_M_Manual,BOOL,M5,plc1.M_Manual
 plc1_M_CycleStop,BOOL,M6,plc1.M_CycleStop
 plc1_M_CycleStopping,BOOL,M7,plc1.M_CycleStopping
+plc1_M_Heartbeat,BOOL,M8,plc1.M_Heartbeat
+plc1_M_CommOk,BOOL,M9,plc1.M_CommOk
 plc1_M_Start,BOOL,M10,plc1.M_Start
 plc1_M_Stop,BOOL,M11,plc1.M_Stop
 plc1_M_StationRunning,BOOL,M12,plc1.M_StationRunning

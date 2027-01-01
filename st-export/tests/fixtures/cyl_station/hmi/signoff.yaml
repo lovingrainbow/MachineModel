@@ -1,12 +1,12 @@
 # 草稿，待使用者確認：權限碼依 GeneralMachineHmi `docs/v2-operations-inventory.md` §5 的建議提出。
 # 逐項確認後把 confirmed 改成 true；未確認的按鈕不會出現在正式輸出。
 buttons:
-  - { pin: machine.man_start, action: pulse, permission: P01, confirm: false, confirmed: false }
-  - { pin: machine.man_cycle_stop, action: pulse, permission: P01, confirm: false, confirmed: false }
-  - { pin: machine.man_stop, action: pulse, permission: P01, confirm: false, confirmed: false }
-  - { pin: machine.man_pause, action: pulse, permission: P01, confirm: false, confirmed: false }
-  - { pin: machine.man_home, action: pulse, permission: P01, confirm: true, confirmed: false }
-  - { pin: machine.man_reset, action: pulse, permission: P05, confirm: false, confirmed: false }
-  - { pin: machine.man_manual, action: toggle, permission: P02, confirm: false, confirmed: false }
-  - { pin: cyl1.man_ext, action: hold, permission: P02, confirm: false, confirmed: false }
-  - { pin: cyl1.man_ret, action: hold, permission: P02, confirm: false, confirmed: false }
+  - { pin: machine.man_start, permission: P01, confirm: false, confirmed: false }
+  - { pin: machine.man_cycle_stop, permission: P01, confirm: false, confirmed: false }
+  - { pin: machine.man_stop, permission: P01, confirm: false, confirmed: false }
+  - { pin: machine.man_pause, permission: P01, confirm: false, confirmed: false }
+  - { pin: machine.man_home, permission: P01, confirm: true, confirmed: false }
+  - { pin: machine.man_reset, permission: P05, confirm: false, confirmed: false }
+  - { pin: machine.man_manual, permission: P02, confirm: false, confirmed: false }
+  - { pin: cyl1.man_ext, permission: P02, confirm: false, confirmed: false }
+  - { pin: cyl1.man_ret, permission: P02, confirm: false, confirmed: false }

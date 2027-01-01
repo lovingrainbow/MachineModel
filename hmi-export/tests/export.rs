@@ -71,15 +71,17 @@ fn draft_covers_every_bound_tag_and_invents_none() {
     for (_, text) in out.files.iter().filter(|(n, _)| n.contains("/views/")) {
         referenced(&serde_yaml_ng::from_str(text).expect("YAML"), &mut tags);
     }
-    let expected: BTreeSet<String> = load().0.tags.into_iter().map(|t| t.id).collect();
+    let mut expected: BTreeSet<String> = load().0.tags.into_iter().map(|t| t.id).collect();
+    // 心跳不是給人按的。
+    expected.remove("plc1.M_Heartbeat");
     assert_eq!(tags, expected);
 }
 
 #[test]
 fn unconfirmed_and_unlisted_buttons_are_not_generated() {
     let text = "buttons:\n\
-        - { pin: machine.man_start, action: pulse, permission: P01, confirm: false, confirmed: true }\n\
-        - { pin: machine.man_stop, action: pulse, permission: P01, confirm: false, confirmed: false }\n";
+        - { pin: machine.man_start, permission: P01, confirm: false, confirmed: true }\n\
+        - { pin: machine.man_stop, permission: P01, confirm: false, confirmed: false }\n";
     let out = run(&signoff(text), false);
     let overview = file(&out, "config/views/overview.yaml").expect("總覽");
     assert!(overview.contains("write_tag: plc1.M_Start"));
@@ -92,19 +94,19 @@ fn unconfirmed_and_unlisted_buttons_are_not_generated() {
 }
 
 #[test]
-fn toggle_makes_on_and_off_buttons() {
+fn buttons_carry_the_action_from_the_type_file() {
     let out = run(&signoff(&read("hmi/signoff.yaml")), true);
     let overview = file(&out, "config/views/overview.yaml").expect("總覽");
     assert_eq!(overview.matches("write_tag: plc1.M_Manual").count(), 2);
-    assert!(overview.contains("write_value: false"));
+    assert!(overview.contains("action: reset"));
+    let manual = file(&out, "config/views/manual.yaml").expect("手動");
+    assert_eq!(manual.matches("action: jog").count(), 2);
 }
 
 #[test]
 fn bad_signoff_rows_are_errors() {
     let row = |pin: &str, permission: &str| {
-        format!(
-            "- {{ pin: {pin}, action: pulse, permission: {permission}, confirm: false, confirmed: true }}\n"
-        )
+        format!("- {{ pin: {pin}, permission: {permission}, confirm: false, confirmed: true }}\n")
     };
     let text = format!(
         "buttons:\n{}{}{}",

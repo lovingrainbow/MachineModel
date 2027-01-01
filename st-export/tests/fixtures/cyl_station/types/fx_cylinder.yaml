@@ -16,8 +16,8 @@ ctrl:
   ena_ext: {}
   ena_ret: {}
   ena_man: {}
-  man_ext: { label: 伸出 }
-  man_ret: { label: 縮回 }
+  man_ext: { label: 伸出, action: jog }
+  man_ret: { label: 縮回, action: jog }
   at_ext: {}
   at_ret: {}
   par_ext_time: { type: int16, unit: ms, min: 0, max: 30000, default: 3000 }

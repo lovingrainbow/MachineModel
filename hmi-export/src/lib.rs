@@ -13,10 +13,11 @@ use machine_model::naming::Prefix;
 use machine_model::resolve::{ResolvedModel, ResolvedPin, ResolvedTag, ResolvedUnit};
 use machine_model::schema::Scalar;
 use machine_model::types::{DataType, ScalarType};
+use machine_model::unit_type::WriteAction;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-pub use signoff::{Action, Button, Signoff};
+pub use signoff::{Button, Signoff};
 
 const GREEN: &str = "#22c55e";
 const GREY: &str = "#64748b";
@@ -193,6 +194,10 @@ impl<'a> Generator<'a> {
             for (pin, tag) in self.pins(unit, &[Prefix::Man]) {
                 let name = format!("{}.{}", unit.id, pin.pin);
                 let label = label(pin, tag);
+                // 心跳由 DataService 自己寫，不是按鈕。
+                if pin.action == Some(WriteAction::Heartbeat) {
+                    continue;
+                }
                 if scalar(tag) != Some(ScalarType::Bool) {
                     warnings.push(Diagnostic::warning(
                         "HMI3",
@@ -202,22 +207,33 @@ impl<'a> Generator<'a> {
                     review.skip(&name, label, "型別不是 bool，HMI 沒有對應卡片");
                     continue;
                 }
+                let Some(action) = pin.action else {
+                    warnings.push(Diagnostic::warning(
+                        "HMI5",
+                        &name,
+                        "類型檔沒有宣告 `action`，無法決定按鈕怎麼放開，未產生",
+                    ));
+                    review.skip(&name, label, "類型檔沒有宣告 action");
+                    continue;
+                };
                 let Some(b) = signoff.buttons.iter().find(|b| b.pin == name) else {
                     review.skip(&name, label, "簽核檔沒有列出");
                     continue;
                 };
-                review.button(b, label, &tag.id);
+                review.button(b, action, label, &tag.id);
                 if !b.confirmed && !draft {
                     continue;
                 }
-                let writes: &[(&str, bool)] = match b.action {
-                    Action::Toggle => &[("：開", true), ("：關", false)],
-                    Action::Pulse | Action::Hold => &[("", true)],
+                let writes: &[(&str, &str, bool)] = match action {
+                    WriteAction::Latch => &[("：開", "set", true), ("：關", "reset", false)],
+                    WriteAction::Jog => &[("", "jog", true)],
+                    WriteAction::Pulse | WriteAction::Heartbeat => &[("", "pulse", true)],
                 };
-                for (suffix, value) in writes {
+                for (suffix, op, value) in writes {
                     items.push(json!({
                         "label": format!("{label}{suffix}"),
                         "write_tag": tag.id,
+                        "action": op,
                         "write_value": value,
                         "permission": b.permission,
                         "confirm": b.confirm,
@@ -414,13 +430,14 @@ struct Review {
 }
 
 impl Review {
-    fn button(&mut self, b: &Button, label: &str, tag: &str) {
+    fn button(&mut self, b: &Button, action: WriteAction, label: &str, tag: &str) {
         let (mark, action) = (
             if b.confirmed { 'x' } else { ' ' },
-            match b.action {
-                Action::Pulse => "按一下",
-                Action::Hold => "按住",
-                Action::Toggle => "開／關",
+            match action {
+                WriteAction::Pulse => "點動",
+                WriteAction::Jog => "JOG（按住）",
+                WriteAction::Latch => "SET／RESET",
+                WriteAction::Heartbeat => "心跳",
             },
         );
         let confirm = if b.confirm { "要" } else { "不要" };
@@ -451,7 +468,7 @@ impl Review {
         format!(
             "# {machine} HMI 安全欄位審閱\n\n{state}\n要修改請改 `hmi/signoff.yaml` 後重新產生，不要改本檔。\n\n\
              ## 按鈕\n\n{}\n## 沒有產生的操作接腳\n\n{}\n## 上線前必須解決\n\n\
-             - HMI 目前按下後只寫入 `true`，不會寫回 `false`。「按一下」與「按住」的按鈕在 HMI 支援放開之前，不可接到實機或 Runtime。\n",
+             - 按鈕的 `action` 要由 DataService 的 `/api/v1/operate` 執行；不支援 `action` 的 HMI 只會寫入 `true` 而不放開，不可接到實機或 Runtime。\n",
             none(&self.buttons),
             none(&self.skipped)
         )

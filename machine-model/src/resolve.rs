@@ -16,7 +16,7 @@ use crate::schema::{
     BindRef, MachineModel, Polarity, Role, Scalar, Scan, Tag, Variable, classify_bind, split_id,
 };
 use crate::strict::Ext;
-use crate::unit_type::{CtrlPin, PinRef};
+use crate::unit_type::{CtrlPin, PinRef, WriteAction};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ResolvedModel {
@@ -92,6 +92,8 @@ pub struct ResolvedTag {
     pub role_source: RoleSource,
     /// 規格 §6.2：若綁定的接腳中有任何一個為 `man_`／`par_` 腳才是 `true`；沒綁定一律 `false`（fail-closed）。
     pub write_candidate: bool,
+    /// 綁定接腳宣告的寫入模式（規格 §5）；`None` 表示直接寫值。
+    pub action: Option<WriteAction>,
     /// 綁定此 Tag 的所有接腳清單（規格 §9.2）。
     pub bindings: Vec<TagBinding>,
     /// 位址類別是否為唯讀輸入；位址無法解析時為 `false`。
@@ -139,6 +141,7 @@ pub struct ResolvedPin {
     pub min: Option<f64>,
     pub max: Option<f64>,
     pub default: Option<Scalar>,
+    pub action: Option<WriteAction>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -364,6 +367,7 @@ fn resolve_tag(
         role,
         role_source,
         write_candidate,
+        action: pin.and_then(|p| p.action),
         bindings,
         class_read_only,
     }
@@ -409,6 +413,7 @@ fn resolve_pins(
                 min: pin.min,
                 max: pin.max,
                 default: pin.default.clone(),
+                action: pin.action,
             });
         }
     }

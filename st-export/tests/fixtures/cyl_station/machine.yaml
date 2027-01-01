@@ -18,6 +18,8 @@ units:
       man_home: plc1.M_Home
       man_reset: plc1.M_Reset
       man_manual: plc1.M_Manual
+      man_heartbeat: plc1.M_Heartbeat
+      at_comm_ok: plc1.M_CommOk
       at_state: plc1.D_State
       at_running: plc1.M_MachineRunning
       at_stopping: plc1.M_CycleStopping
@@ -61,6 +63,8 @@ tags:
   - { id: plc1.M_Manual, address: M5, type: bool, label: 手動模式 }
   - { id: plc1.M_CycleStop, address: M6, type: bool, label: 循環停止 }
   - { id: plc1.M_CycleStopping, address: M7, type: bool, label: 循環停止中 }
+  - { id: plc1.M_Heartbeat, address: M8, type: bool, label: 通訊心跳 }
+  - { id: plc1.M_CommOk, address: M9, type: bool, label: 上位通訊正常 }
   - { id: plc1.M_Start, address: M10, type: bool, label: 啟動 }
   - { id: plc1.M_Stop, address: M11, type: bool, label: 立即停止 }
   - { id: plc1.M_StationRunning, address: M12, type: bool, label: 站運轉中 }
