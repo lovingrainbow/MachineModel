@@ -8,16 +8,15 @@
 
 | 類別 | 數量 | 狀態 | 變體 |
 |---|---|---|---|
-| MBAP 寫入路徑（`is_mbap_write_kind`） | 9 | 已帶值 | `ModbusTcp`、`InovanceEasyTcp`、`InovanceH3uTcp`、`InovanceH5uTcp`、`InovanceAmTcp`、`DeltaDvpTcp`、`DeltaAsTcp`、`XinjeTcp`、`OpenplcTcp` |
+| MBAP 寫入路徑（`is_mbap_write_kind`） | 14 | 已帶值（含第一批 5 個，2027-01-02 修復，mock TCP 通過、未實機） | `ModbusTcp`、`ModbusUdp`、`InovanceEasyTcp`、`InovanceH3uTcp`、`InovanceH5uTcp`、`InovanceAmTcp`、`DeltaDvpTcp`、`DeltaAsTcp`、`DeltaSerialAsciiTcp`、`XinjeTcp`、`XinjeInternalNet`、`XinjeSerialTcp`、`RobotEstunTcp`、`OpenplcTcp` |
 | RTU 寫入路徑（`rtu_write_frame`） | 2 | 已修復（`9752910`，pty 測試通過，未實機） | `ModbusRtuOverTcp`、`InovanceEasySerial` |
-| 其他非 MBAP 寫入（落入 `build_protocol_frame`） | 59 | **缺值欄位** | 見下表分批規劃 |
+| 其他非 MBAP 寫入（落入 `build_protocol_frame`） | 54 | **缺值欄位** | 見下表分批規劃 |
 
 ## 2. 分批修復規劃（依協定風險與現場常用度排序）
 
-### 第一批：已在 `build_protocol_frame` 誤入 Modbus TCP 分支的 5 個變體（最容易修）
+### 第一批：已在 `build_protocol_frame` 誤入 Modbus TCP 分支的 5 個變體（**已完成，2027-01-02**）
 - `ModbusUdp`、`DeltaSerialAsciiTcp`、`XinjeInternalNet`、`XinjeSerialTcp`、`RobotEstunTcp`
-- 現況：不在 `is_mbap_write_kind`，卻掉進 `build_protocol_frame` 的 Modbus TCP 分支，導致把 `words` 當成寫入值送出。
-- 做法：先確認各自是否實際走 MBAP（如 `ModbusUdp`、`XinjeInternalNet`、`RobotEstunTcp`）或 ASCII/RTU（`DeltaSerialAsciiTcp`、`XinjeSerialTcp`），再分別納入 `is_mbap_write_kind` 或專屬寫入組包函式，並補單元測試。
+- 已納入 `is_mbap_write_kind`，並補齊回歸測試 `crates/mm-drivers/tests/mbap_write_batch1.rs`（`mbap_write_batch1` 3/3、`modbus_fixes` 6/6、`serial_rtu` 11/11 通過；僅 mock Modbus TCP 驗證，未實機）。
 
 ### 第二批：高頻工業 PLC 專有協定（22 個變體，須逐協定核對官方手冊）
 1. **Mitsubishi / Keyence / Panasonic MC Binary**（4）：`MelsecMcBinary`、`MelsecMcRBinary`、`KeyenceMcBinary`、`PanasonicMcBinary`
