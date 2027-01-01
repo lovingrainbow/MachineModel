@@ -1,0 +1,56 @@
+# PLCDriver 非 MBAP 家族單筆寫入報文缺口盤點與修復規劃
+
+> 盤點日期：2027-01-02  
+> 盤點對象：`D:\Source\PLCDriver\crates\mm-drivers\src\lib.rs`（`DriverKind` 共 70 個變體）  
+> 核心問題：`build_protocol_frame(kind, station, address, length, is_write)` 簽章**沒有 `payload: &[u8]`**，所有未走 `is_mbap_write_kind` 或 `rtu_write_frame` 的寫入都只帶長度／空資料，**不會把寫入值送出**。
+
+## 1. 總覽分類（70 個 `DriverKind`）
+
+| 類別 | 數量 | 狀態 | 變體 |
+|---|---|---|---|
+| MBAP 寫入路徑（`is_mbap_write_kind`） | 9 | 已帶值 | `ModbusTcp`、`InovanceEasyTcp`、`InovanceH3uTcp`、`InovanceH5uTcp`、`InovanceAmTcp`、`DeltaDvpTcp`、`DeltaAsTcp`、`XinjeTcp`、`OpenplcTcp` |
+| RTU 寫入路徑（`rtu_write_frame`） | 2 | 已修復（`9752910`，pty 測試通過，未實機） | `ModbusRtuOverTcp`、`InovanceEasySerial` |
+| 其他非 MBAP 寫入（落入 `build_protocol_frame`） | 59 | **缺值欄位** | 見下表分批規劃 |
+
+## 2. 分批修復規劃（依協定風險與現場常用度排序）
+
+### 第一批：已在 `build_protocol_frame` 誤入 Modbus TCP 分支的 5 個變體（最容易修）
+- `ModbusUdp`、`DeltaSerialAsciiTcp`、`XinjeInternalNet`、`XinjeSerialTcp`、`RobotEstunTcp`
+- 現況：不在 `is_mbap_write_kind`，卻掉進 `build_protocol_frame` 的 Modbus TCP 分支，導致把 `words` 當成寫入值送出。
+- 做法：先確認各自是否實際走 MBAP（如 `ModbusUdp`、`XinjeInternalNet`、`RobotEstunTcp`）或 ASCII/RTU（`DeltaSerialAsciiTcp`、`XinjeSerialTcp`），再分別納入 `is_mbap_write_kind` 或專屬寫入組包函式，並補單元測試。
+
+### 第二批：高頻工業 PLC 專有協定（22 個變體，須逐協定核對官方手冊）
+1. **Mitsubishi / Keyence / Panasonic MC Binary**（4）：`MelsecMcBinary`、`MelsecMcRBinary`、`KeyenceMcBinary`、`PanasonicMcBinary`
+   - 需補齊 MC 3E Binary 寫入資料段與總長度欄位（`0x01 0x14`）。
+2. **Mitsubishi / Keyence MC ASCII**（2）：`MelsecMcAscii`、`KeyenceMcAscii`
+   - 需補齊 ASCII Hex 資料段與長度欄位（`1401`）。
+3. **Siemens S7 ISO-on-TCP**（6）：`SiemensS7_1200`、`SiemensS7_1500`、`SiemensS7_300`、`SiemensS7_400`、`SiemensS7_200Smart`、`SiemensS7_200`
+   - 需補齊 S7 Write Var 的 Data Item（`0x00 0x04` + bit/byte 長度 + payload）並修正 TPKT/COTP/S7 長度。
+4. **Omron FINS**（2）：`OmronFinsTcp`、`OmronFinsUdp`
+   - 需補齊 FINS Memory Area Write (`0102`) 的寫入資料並更新 TCP 長度。
+5. **Keyence Nano 上位鏈路**（1）：`KeyenceNanoTcp`
+   - 需在 `WRS <addr> <len> <val1> ...` 補齊寫入數值。
+6. **FATEK 永宏**（1）：`FatekProgramTcp`
+   - 需補齊寫入資料與 LRC 校驗。
+7. **Panasonic Mewtocol**（1）：`PanasonicMewtocolTcp`
+   - 現況寫入也誤送 `#RDD`，須改為 `#WDD` 並帶資料與 BCC。
+8. **LSis XGT**（2）：`LSisFastEnet`、`LSisCnetTcp`
+   - 需補齊 Write Variable 的資料長度與資料本體。
+9. **Yokogawa FA-M3**（1）：`YokogawaLinkTcp`
+   - 需補齊寫入資料本體。
+10. **Beckhoff ADS/TCP**（1）：`BeckhoffAds`
+    - 需補齊 ADS Write Request 的資料長度與 payload。
+11. **Modbus ASCII Over TCP**（1）：`ModbusAsciiOverTcp`
+    - 需實作 LRC 與 ASCII 編碼的寫入組包。
+
+### 第三批：EtherNet/IP / CIP 與其他預設 fallback 變體（32 個變體）
+- 現況：全部落入 `build_protocol_frame` 的 `_ =>`（CIP `0x4C`/`0x4D`）分支，包含：
+  - Allen-Bradley / CIP（`AllenBradleyCip`、`AllenBradleyMicroCip`、`AllenBradleySlcNet`、`AllenBradleyPccc`、`AllenBradleyDf1Tcp`、`MelsecCipNet`、`OmronCipNet`）
+  - 其他 Melsec / Siemens / Omron / Keyence 舊協定（`MelsecA1EBinary`、`MelsecA1EAscii`、`MelsecA3CTcp`、`MelsecFxSerialTcp`、`MelsecFxLinksTcp`、`SiemensFetchWrite`、`SiemensPpiTcp`、`OmronHostLinkTcp`、`OmronHostLinkCModeTcp`、`KeyenceDlEn1`、`KeyenceSr2000`）
+  - Fuji / Yaskawa / GE / Vigor / Toyota / Cimon / Turck（`FujiSpbTcp`、`FujiSphNet`、`FujiCsType`、`YaskawaMemobusTcp`、`GeSrtpTcp`、`VigorTcp`、`ToyotaToyoPuc`、`CimonHmiTcp`、`TurckReaderTcp`）
+  - 機器人／CNC／儀表／其他（`RobotFanucNet`、`RobotEfortTcp`、`RobotKukaAvar`、`RobotYaskawaYrc`、`RobotAbbWeb`、`CncFanuc0i`、`InstDlt645Tcp`、`InstDlt698Tcp`、`InstRkcTempTcp`、`InstCjt188Tcp`、`OpenProtocolTcp`、`Simulator`）
+- 建議：在實際需要寫入前，**對未實作真實寫入組包的非模擬變體回傳明確錯誤（而非送出缺值封包）**，再依現場使用的設備型號逐一對照手冊實作與補測。
+
+## 3. 共同重構原則
+1. 新增 `build_protocol_write_frame(kind, station, address, words, is_bit, payload: &[u8]) -> Result<Vec<u8>, DriverError>`（或改為明確 `Err(UnsupportedWrite)`），避免呼叫端誤用唯讀／只帶長度的 `build_protocol_frame`。
+2. 每個修好的協定家族至少補 1 筆「檢查組出封包位元組含實際寫入值」的單元測試 + 1 筆 pty/mock TCP 寫入回讀測試。
