@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>夾具草稿確認（fx_cylinder / cyl_station）</title>
+<style>
+  body { font-family: "Microsoft JhengHei", sans-serif; margin: 24px; color: #222; max-width: 960px; }
+  h1 { font-size: 20px; }
+  h2 { font-size: 16px; border-bottom: 1px solid #ccc; padding-bottom: 4px; margin-top: 28px; }
+  .warn { background: #fff4d6; border: 1px solid #e0b040; padding: 8px 12px; border-radius: 4px; }
+  button { padding: 6px 14px; margin: 2px; cursor: pointer; }
+  .on { background: #b7e4b0; }
+  .row { display: flex; gap: 24px; align-items: flex-start; }
+  .box { border: 1px solid #aaa; padding: 10px; min-width: 240px; }
+  .lamp { display: inline-block; width: 14px; height: 14px; border-radius: 7px; background: #ccc; margin-right: 6px; vertical-align: middle; }
+  .lamp.on { background: #2ecc40; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  td, th { border: 1px solid #ccc; padding: 4px 8px; text-align: left; vertical-align: top; }
+  code { background: #f2f2f2; padding: 1px 4px; }
+  .log { font-family: Consolas, monospace; font-size: 12px; background: #111; color: #ddd; padding: 8px; height: 140px; overflow-y: auto; white-space: pre; }
+</style>
+</head>
+<body>
+
+<h1>夾具草稿確認：雙作用氣缸 fx_cylinder</h1>
+<div class="warn">
+  這是草稿，由 AI 依夾具類型起草，<b>不代表任何實際氣缸或已認可的規格</b>。
+  本頁只是讓你看得到行為；實際模擬與 PLC 執行以 <code>sim/fx_cylinder.yaml</code> 與 <code>scenarios/cyl_station.yaml</code> 為準。
+</div>
+
+<h2>1. 氣缸模擬行為（對應 sim/fx_cylinder.yaml）</h2>
+<p>點按鈕改變電磁閥（field.out）。條件連續成立 <b>200 ms</b> 後，對應的極限感測器（field.in）才會變化；條件不成立時計時歸零，已變化的感測器保持不變（雙電控氣缸停在中途時兩個極限都是 false）。</p>
+<div class="row">
+  <div class="box">
+    <div><button id="btnExt">valve_ext（伸出）</button> <span id="vExt" class="lamp"></span></div>
+    <div><button id="btnRet">valve_ret（縮回）</button> <span id="vRet" class="lamp"></span></div>
+    <div style="margin-top:10px;">lim_ext（伸出到位） <span id="lExt" class="lamp"></span></div>
+    <div>lim_ret（縮回到位） <span id="lRet" class="lamp"></span></div>
+    <div style="margin-top:10px;">計時中：<span id="timing">—</span></div>
+    <div style="margin-top:10px;"><button id="btnReset">回到初值</button></div>
+  </div>
+  <div class="box" style="flex:1;">
+    <div>紀錄（時間相對於按下）</div>
+    <div id="log" class="log"></div>
+  </div>
+</div>
+
+<h2>2. 情境與通過標準（對應 scenarios/cyl_station.yaml）</h2>
+<table>
+  <tr><th>情境</th><th>做什麼</th><th>通過標準</th></tr>
+  <tr>
+    <td>單次循環</td>
+    <td>啟動 → 等伸出 → 等完成計數 +1 → 回到縮回到位</td>
+    <td>伸出時限 1 s、循環完成 5 s 內；完成後伸出／縮回輸出皆 OFF、無站故障</td>
+  </tr>
+  <tr>
+    <td>伸出感測器失效</td>
+    <td>強制 lim_ext = false，啟動，伸出後應報警</td>
+    <td>3 s 內 <code>M_CylErrExt</code> 與 <code>M_StationFault</code> 成立；輸出 OFF；解除強制、復歸後報警清除</td>
+  </tr>
+  <tr>
+    <td>緊急停止</td>
+    <td>運轉中 X_EstopOk 變 false</td>
+    <td>0.5 s 內輸出 OFF、<code>M_EstopAlarm</code> 成立；釋放後報警清除，輸出仍 OFF</td>
+  </tr>
+  <tr>
+    <td>全域 never</td>
+    <td>伸出與縮回輸出同時 ON</td>
+    <td>任何時刻都不得發生（違反即失敗）</td>
+  </tr>
+</table>
+
+<h2>3. 請確認（勾選後按「複製結果」貼回給工程端）</h2>
+<table>
+  <tr><th>項目</th><th>草稿內容</th><th>確認</th></tr>
+  <tr><td>伸出行程時間</td><td>200 ms（感測器延遲）</td><td><label><input type="checkbox" data-k="stroke"> 同意</label></td></tr>
+  <tr><td>情境 1～3 與 never</td><td>見第 2 節</td><td><label><input type="checkbox" data-k="scenarios"> 同意</label></td></tr>
+  <tr><td>通過時限（1 s／2 s／5 s／3 s／0.5 s）</td><td>見第 2 節</td><td><label><input type="checkbox" data-k="timeouts"> 同意</label></td></tr>
+  <tr><td>夾具只在 softPLC（STruC++）驗證，不代表實機</td><td>—</td><td><label><input type="checkbox" data-k="scope"> 同意</label></td></tr>
+</table>
+<p>意見：<br><textarea id="notes" rows="3" style="width:100%;"></textarea></p>
+<button id="btnCopy">複製結果</button>
+<span id="copied"></span>
+
+<script>
+(() => {
+  const STATE = { valve_ext: false, valve_ret: false, lim_ext: false, lim_ret: true };
+  const timers = { ext: null, ret: null };
+  const start = performance.now();
+  const logEl = document.getElementById("log");
+
+  function t() { return ((performance.now() - start) / 1000).toFixed(2) + " s"; }
+  function log(msg) { logEl.textContent += t() + "  " + msg + "\n"; logEl.scrollTop = logEl.scrollHeight; }
+  function paint() {
+    document.getElementById("vExt").className = "lamp" + (STATE.valve_ext ? " on" : "");
+    document.getElementById("vRet").className = "lamp" + (STATE.valve_ret ? " on" : "");
+    document.getElementById("lExt").className = "lamp" + (STATE.lim_ext ? " on" : "");
+    document.getElementById("lRet").className = "lamp" + (STATE.lim_ret ? " on" : "");
+    document.getElementById("btnExt").className = STATE.valve_ext ? "on" : "";
+    document.getElementById("btnRet").className = STATE.valve_ret ? "on" : "";
+    const pending = [timers.ext && "lim_ext", timers.ret && "lim_ret"].filter(Boolean);
+    document.getElementById("timing").textContent = pending.length ? pending.join("、") + "（200 ms）" : "—";
+  }
+
+  // 規則與 sim/fx_cylinder.yaml 相同：when 連續成立 after_ms 後套用 set；不成立則計時歸零。
+  function evaluate() {
+    const extOn = STATE.valve_ext && !STATE.valve_ret;
+    const retOn = STATE.valve_ret && !STATE.valve_ext;
+
+    if (extOn) {
+      if (STATE.lim_ret) { STATE.lim_ret = false; log("immediately: lim_ret = false"); }
+      if (!timers.ext) timers.ext = setTimeout(() => { timers.ext = null; STATE.lim_ext = true; log("after 200 ms: lim_ext = true"); paint(); }, 200);
+    } else if (timers.ext) { clearTimeout(timers.ext); timers.ext = null; }
+
+    if (retOn) {
+      if (STATE.lim_ext) { STATE.lim_ext = false; log("immediately: lim_ext = false"); }
+      if (!timers.ret) timers.ret = setTimeout(() => { timers.ret = null; STATE.lim_ret = true; log("after 200 ms: lim_ret = true"); paint(); }, 200);
+    } else if (timers.ret) { clearTimeout(timers.ret); timers.ret = null; }
+    paint();
+  }
+
+  document.getElementById("btnExt").onclick = () => { STATE.valve_ext = !STATE.valve_ext; log("valve_ext = " + STATE.valve_ext); evaluate(); };
+  document.getElementById("btnRet").onclick = () => { STATE.valve_ret = !STATE.valve_ret; log("valve_ret = " + STATE.valve_ret); evaluate(); };
+  document.getElementById("btnReset").onclick = () => {
+    clearTimeout(timers.ext); clearTimeout(timers.ret); timers.ext = timers.ret = null;
+    Object.assign(STATE, { valve_ext: false, valve_ret: false, lim_ext: false, lim_ret: true });
+    log("回到初值"); paint();
+  };
+
+  // 確認表單
+  document.getElementById("btnCopy").onclick = async () => {
+    const checks = [...document.querySelectorAll("input[type=checkbox]")].map(c => `${c.dataset.k}: ${c.checked ? "同意" : "未確認"}`);
+    const text = "夾具草稿確認結果\n" + checks.join("\n") + "\n意見: " + document.getElementById("notes").value;
+    try { await navigator.clipboard.writeText(text); document.getElementById("copied").textContent = "已複製"; }
+    catch (e) { document.getElementById("copied").textContent = "複製失敗，請手動選取以下內容：\n" + text; }
+  };
+
+  log("初值：lim_ret = true");
+  paint();
+})();
+</script>
+</body>
+</html>
