@@ -109,7 +109,7 @@ units:
 | `address` | 字串，必填 | 軟元件位址，依 PLC 家族解析 |
 | `type` | 字串，必填 | 標量詞彙：`bool`、`int16`、`uint16`、`int32`、`uint32`、`int64`、`uint64`、`float32`、`float64`、`string:N`。除 `string:N` 外，標量可加 `[n]` 陣列（`n` 為 1～500）；**字串陣列（`string:N[n]`）禁止**；`string:N` 的 N 為 1～256 |
 | `symbol`、`label`、`description` | 字串 | 名稱、顯示名、說明 |
-| `scan` | `fast`／`normal`／`slow` | 預設 `normal` |
+| `scan` | `fast`／`normal`／`slow` | 預設 `normal`。這是**建議級別**：執行端可在 `[[tag_override]]` 覆寫（§9.3）；每一級的間隔毫秒數在 `service.toml` 的 `[poll]`，不在模型 |
 | `scale`、`offset`、`deadband` | 數字 | `scale` 不得為 0 |
 | `unit` | 字串 | 工程單位（如 `degC`） |
 | `readback`、`retain`、`spare`、`safety_monitor` | 布林 | |
@@ -381,13 +381,16 @@ IR 保留樹狀；匯出器預設輸出降階形式：
 ### 9.3 PlcDataService
 
 - **來源**：`model_source` 改為呼叫函式庫取得「有效 Tag 表」，轉成 `Point`（欄位多半一一對應；`min`／`max`／`default`／`unit` 來自 `par_` 接腳）。連線設定（協定、COM 埠、逾時）仍在 `service.toml`，不進模型。`cmd_`、`ena_` 是純接線，不出現在點表。
-- **最終 `writable`**：由 PlcDataService 持有。預設等於模型給的 `write_candidate`；允許在自己的設定裡針對單一 Tag 覆寫：
+- **最終 `writable` 與最終 `scan`**：由 PlcDataService 持有。`writable` 預設等於模型給的 `write_candidate`，`scan` 預設等於模型的 `scan`；允許在自己的設定裡針對單一 Tag 覆寫。兩個欄位共用同一個 `[[tag_override]]` 區塊，皆為選填，**至少要有一個**：
 
   ```toml
   [[tag_override]]
   id = "plc1.Homing_Start_CMD"
-  writable = true        # true 或 false
+  writable = true        # 選填：true 或 false
+  scan = "slow"          # 選填：fast | normal | slow
   ```
+
+  兩個欄位各自獨立判定與記錄來源（`model` 或 `override`）；省略的欄位維持模型值。`scan` 只決定該 Tag 走哪一級，每一級的間隔毫秒數仍由 `[poll]` 決定。
 
 - **護欄**（違反即啟動失敗或拒絕該覆寫，並記錄）：
   1. 覆寫**不能**讓唯讀位址類別（`X` 等，由家族表判定）的 Tag 變可寫；
@@ -395,6 +398,8 @@ IR 保留樹狀；匯出器預設輸出降階形式：
   3. 覆寫引用不存在的 Tag → 啟動錯誤；
   4. 啟動時輸出最終可寫清單，並標明來源（`model`、`override` 或 `service`）；API 在 Tag 資訊中帶 `writable` 與來源。
   5. 覆寫**不能**指向服務點位（DS11）；服務點位的可寫性只由它自己的 `writable` 欄位決定。
+  6. `scan` 覆寫不能讓 `safety_monitor: true` 的 Tag 比模型值更慢（DS12）；安全監控點只能維持或加快。覆寫也不能指向服務點位（DS11），服務點位的 `scan` 只由它自己的欄位決定。
+  7. 同一 Tag 出現多筆覆寫時，整筆（含 `writable` 與 `scan`）都不套用並報錯（DS4）；`[[tag_override]]` 兩個欄位都沒有時為格式錯誤。
 
 - **服務點位**（不在機台模型中的點位）：允許在 `service.toml` 以 `[[point]]` 新增。它不屬於機台模型，不影響 `machine.yaml`、Unit 或類型檔；欄位集合如下：
 
