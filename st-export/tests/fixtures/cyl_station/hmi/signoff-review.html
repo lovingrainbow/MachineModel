@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HMI 按鈕簽核說明（hmi/signoff.yaml）</title>
+<style>
+  :root {
+    --bg: #f6f8fa;
+    --card: #ffffff;
+    --text: #1f2328;
+    --muted: #59636e;
+    --border: #d0d7de;
+    --accent: #0969da;
+    --warn-bg: #fff8c5;
+    --warn-border: #d4a72c;
+    --ok-bg: #dafbe1;
+    --ok-text: #1a7f37;
+    --badge-bg: #ddf4ff;
+    --badge-text: #0969da;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif;
+    margin: 0;
+    padding: 24px;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+  }
+  .container { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  h2 { font-size: 17px; margin: 28px 0 10px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  p.lead { color: var(--muted); margin: 0 0 16px; }
+  .banner {
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    border-radius: 6px;
+    padding: 12px 14px;
+    margin-bottom: 18px;
+    font-size: 14px;
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+  }
+  .card h3 { font-size: 15px; margin: 0 0 6px; }
+  .card p { font-size: 13px; color: var(--muted); margin: 0; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    font-size: 14px;
+  }
+  th, td {
+    border-bottom: 1px solid var(--border);
+    padding: 9px 10px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th { background: #f0f3f6; font-weight: 600; font-size: 13px; }
+  tr:last-child td { border-bottom: none; }
+  code {
+    font-family: Consolas, "Cascadia Mono", monospace;
+    background: #eff1f3;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 12.5px;
+  }
+  .badge {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--badge-bg);
+    color: var(--badge-text);
+    white-space: nowrap;
+  }
+  .badge.ok { background: var(--ok-bg); color: var(--ok-text); }
+  .badge.warn { background: var(--warn-bg); color: #7d4e00; }
+  .badge.jog { background: #fbefff; color: #8250df; }
+  .badge.latch { background: #ffebe9; color: #cf222e; }
+  .toolbar {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin: 12px 0;
+  }
+  button {
+    padding: 6px 14px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--card);
+    cursor: pointer;
+    font-size: 13px;
+  }
+  button.primary {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+  button:hover { opacity: 0.92; }
+  select { padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; font-size: 13px; }
+  pre {
+    background: #1f2328;
+    color: #e6edf3;
+    padding: 14px;
+    border-radius: 8px;
+    overflow-x: auto;
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 13px;
+    line-height: 1.5;
+    margin: 8px 0 0;
+  }
+  .note { font-size: 13px; color: var(--muted); }
+  .status-msg { font-size: 13px; color: var(--ok-text); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>HMI 按鈕簽核說明：<code>hmi/signoff.yaml</code></h1>
+  <p class="lead">夾具機台 <code>fx_cyl_station</code>（單站單缸）— 說明每個待簽核欄位、權限意義與按鈕行為，確認後可直接複製產生的 YAML 回填。</p>
+
+  <div class="banner">
+    <b>為什麼需要簽核？</b><br>
+    <code>export-hmi</code> 產生器<b>不會自動猜測</b>操作權限或二次確認需求。
+    未列在 <code>hmi/signoff.yaml</code>、或 <code>confirmed: false</code> 的按鈕，正式匯出時<b>不會出現在 HMI 畫面</b>（避免誤給過低權限或漏掉確認視窗），並會被列進 <code>review.md</code>。
+    只有使用 <code>--draft</code> 預覽時才會顯示，並標註「草稿，不可上線」。
+  </div>
+
+  <h2>1. 簽核檔 4 個欄位的意義</h2>
+  <div class="grid">
+    <div class="card">
+      <h3><code>pin</code>（對應接腳）</h3>
+      <p>格式為 <code>&lt;單元 id&gt;.&lt;接腳&gt;</code>，必須是已綁定 Tag 且型別為 <code>bool</code> 的 <code>man_*</code> 接腳，且不可重複（規則 HMI1／HMI3）。</p>
+    </div>
+    <div class="card">
+      <h3><code>permission</code>（所需權限碼）</h3>
+      <p>格式為 <code>P</code> 加兩位數字（規則 HMI2）。決定哪個角色能按這顆按鈕，實際角色擁有哪些權限由 <code>GeneralMachineHmi/config/permissions.yaml</code> 控制。</p>
+    </div>
+    <div class="card">
+      <h3><code>confirm</code>（是否二次確認）</h3>
+      <p>設為 <code>true</code> 時，操作員點擊按鈕後 HMI 會跳出確認視窗，必須再按一次才會送出指令（適合容易誤觸或會移動機構的動作）。</p>
+    </div>
+    <div class="card">
+      <h3><code>confirmed</code>（人工確認狀態）</h3>
+      <p>你確認這顆按鈕的權限與確認設定都沒問題後，改為 <code>true</code>。改為 <code>true</code> 後才會進入正式匯出的 HMI 畫面。</p>
+    </div>
+  </div>
+
+  <h2>2. 權限碼對照（來自 <code>GeneralMachineHmi/config/permissions.yaml</code>）</h2>
+  <table>
+    <thead>
+      <tr><th>權限碼</th><th>名稱</th><th>包含操作</th><th>預設擁有角色</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>P01</code></td><td>生產控制</td><td>自動運轉、停止、系統復位（原點復歸）</td><td><span class="badge ok">OP</span> <span class="badge">Engineer</span> <span class="badge">Vendor</span></td></tr>
+      <tr><td><code>P02</code></td><td>手動操作</td><td>點膠／夾具氣缸手動、單站點動、單步分度、手動模式</td><td><span class="badge">Engineer</span> <span class="badge">Vendor</span></td></tr>
+      <tr><td><code>P03</code></td><td>告警確認</td><td>單筆與全部確認</td><td><span class="badge ok">OP</span> <span class="badge">Engineer</span> <span class="badge">Vendor</span></td></tr>
+      <tr><td><code>P04</code></td><td>工站屏蔽</td><td>Bypass、Nest Bypass</td><td><span class="badge">Engineer</span> <span class="badge">Vendor</span></td></tr>
+      <tr><td><code>P05</code></td><td>警報復歸</td><td>寫入復歸命令（2027-01-01 已決議開給 OP）</td><td><span class="badge ok">OP</span> <span class="badge">Engineer</span> <span class="badge">Vendor</span></td></tr>
+      <tr><td><code>P06</code></td><td>配方與設定點修改</td><td>溫度、壓力設定點</td><td><span class="badge">Engineer</span> <span class="badge">Vendor</span></td></tr>
+      <tr><td><code>P07</code></td><td>版面編輯</td><td>EDIT 模式</td><td><span class="badge">Engineer</span> <span class="badge">Vendor</span></td></tr>
+      <tr><td><code>P08</code></td><td>帳號與權限管理</td><td>ID 卡登記、權限設定、逾時與密碼設定</td><td><span class="badge">Engineer</span> <span class="badge">Vendor</span></td></tr>
+    </tbody>
+  </table>
+  <p class="note">註：按鈕「怎麼放開」（<code>pulse</code> 點動、<code>jog</code> 按住有效、<code>latch</code> 開／關兩顆按鈕、<code>heartbeat</code> 心跳不產按鈕）是由 Unit 類型檔的 <code>action</code> 決定，不在 <code>signoff.yaml</code> 設定。</p>
+
+  <h2>3. 逐項簽核設定（可調整後複製 YAML）</h2>
+  <div class="toolbar">
+    <button id="btnAllConfirm" class="primary">全部標記為已確認（confirmed: true）</button>
+    <button id="btnReset">還原為目前草稿值</button>
+    <button id="btnCopy">複製 YAML 內容</button>
+    <span id="copyStatus" class="status-msg"></span>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>接腳（<code>pin</code>）</th>
+        <th>按鈕名稱 / 畫面</th>
+        <th>綁定 Tag</th>
+        <th>動作模式（類型檔決定）</th>
+        <th>權限碼</th>
+        <th>二次確認</th>
+        <th>已確認</th>
+      </tr>
+    </thead>
+    <tbody id="signoffBody"></tbody>
+  </table>
+
+  <h2>4. 產生的 <code>hmi/signoff.yaml</code></h2>
+  <pre id="yamlOut"></pre>
+
+  <h2>5. 相關檢查規則（P2 HMI 規格）</h2>
+  <table>
+    <thead><tr><th>規則</th><th>說明</th></tr></thead>
+    <tbody>
+      <tr><td><code>HMI1</code></td><td><code>pin</code> 必須是已綁定 Tag 的 <code>man_*</code> 接腳，且不可重複。</td></tr>
+      <tr><td><code>HMI2</code></td><td><code>permission</code> 必須是 <code>P</code> 加兩位數字（如 <code>P01</code>）。</td></tr>
+      <tr><td><code>HMI3</code></td><td><code>man_*</code> 的 Tag 型別不是 <code>bool</code> 時，目前沒有對應卡片，不產生並警告。</td></tr>
+      <tr><td><code>HMI5</code></td><td><code>man_*</code> 沒有宣告 <code>action</code> 時，不知道如何放開按鈕，不產生並警告。</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<script>
+const PERMISSIONS = [
+  { code: "P01", label: "P01 生產控制 (OP+)" },
+  { code: "P02", label: "P02 手動操作 (Eng+)" },
+  { code: "P03", label: "P03 告警確認 (OP+)" },
+  { code: "P04", label: "P04 工站屏蔽 (Eng+)" },
+  { code: "P05", label: "P05 警報復歸 (OP+)" },
+  { code: "P06", label: "P06 參數修改 (Eng+)" },
+  { code: "P07", label: "P07 版面編輯 (Eng+)" },
+  { code: "P08", label: "P08 權限管理 (Eng+)" },
+];
+
+const INITIAL_BUTTONS = [
+  { pin: "machine.man_start",      label: "啟動",     screen: "總覽", tag: "plc1.M_Start",     action: "pulse", desc: "點動（上升緣啟動／繼續）", permission: "P01", confirm: false, confirmed: false },
+  { pin: "machine.man_cycle_stop", label: "循環停止", screen: "總覽", tag: "plc1.M_CycleStop", action: "pulse", desc: "點動（做完本次循環才停）", permission: "P01", confirm: false, confirmed: false },
+  { pin: "machine.man_stop",       label: "立即停止", screen: "總覽", tag: "plc1.M_Stop",      action: "pulse", desc: "點動（立刻關輸出放棄循環）", permission: "P01", confirm: false, confirmed: false },
+  { pin: "machine.man_pause",      label: "暫停",     screen: "總覽", tag: "plc1.M_Pause",     action: "pulse", desc: "點動（做完進行中動作後停）", permission: "P01", confirm: false, confirmed: false },
+  { pin: "machine.man_home",       label: "原點復歸", screen: "總覽", tag: "plc1.M_Home",      action: "pulse", desc: "點動（會移動機構回原點）", permission: "P01", confirm: true,  confirmed: false },
+  { pin: "machine.man_reset",      label: "異常復歸", screen: "總覽", tag: "plc1.M_Reset",     action: "pulse", desc: "點動（清除鎖住的急停／站警報）", permission: "P05", confirm: false, confirmed: false },
+  { pin: "machine.man_manual",     label: "手動模式", screen: "總覽", tag: "plc1.M_Manual",    action: "latch", desc: "切換（產生「開／關」兩顆按鈕）", permission: "P02", confirm: false, confirmed: false },
+  { pin: "cyl1.man_ext",           label: "伸出",     screen: "手動", tag: "plc1.M_CylManExt", action: "jog",   desc: "JOG（按住有效，放開／斷線即關）", permission: "P02", confirm: false, confirmed: false },
+  { pin: "cyl1.man_ret",           label: "縮回",     screen: "手動", tag: "plc1.M_CylManRet", action: "jog",   desc: "JOG（按住有效，放開／斷線即關）", permission: "P02", confirm: false, confirmed: false },
+];
+
+let buttons = INITIAL_BUTTONS.map(b => ({ ...b }));
+
+function badgeClass(action) {
+  if (action === "jog") return "badge jog";
+  if (action === "latch") return "badge latch";
+  return "badge";
+}
+
+function render() {
+  const tbody = document.getElementById("signoffBody");
+  tbody.innerHTML = "";
+  buttons.forEach((b, idx) => {
+    const tr = document.createElement("tr");
+
+    const tdPin = document.createElement("td");
+    tdPin.innerHTML = `<code>${b.pin}</code>`;
+    tr.appendChild(tdPin);
+
+    const tdLabel = document.createElement("td");
+    tdLabel.innerHTML = `<b>${b.label}</b><br><span class="note">${b.screen}頁</span>`;
+    tr.appendChild(tdLabel);
+
+    const tdTag = document.createElement("td");
+    tdTag.innerHTML = `<code>${b.tag}</code>`;
+    tr.appendChild(tdTag);
+
+    const tdAct = document.createElement("td");
+    tdAct.innerHTML = `<span class="${badgeClass(b.action)}">${b.action}</span><br><span class="note">${b.desc}</span>`;
+    tr.appendChild(tdAct);
+
+    const tdPerm = document.createElement("td");
+    const sel = document.createElement("select");
+    PERMISSIONS.forEach(p => {
+      const opt = document.createElement("option");
+      opt.value = p.code;
+      opt.textContent = p.label;
+      if (b.permission === p.code) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    sel.addEventListener("change", () => { buttons[idx].permission = sel.value; updateYaml(); });
+    tdPerm.appendChild(sel);
+    tr.appendChild(tdPerm);
+
+    const tdConfirm = document.createElement("td");
+    const chkConfirm = document.createElement("input");
+    chkConfirm.type = "checkbox";
+    chkConfirm.checked = b.confirm;
+    chkConfirm.addEventListener("change", () => { buttons[idx].confirm = chkConfirm.checked; updateYaml(); });
+    tdConfirm.appendChild(chkConfirm);
+    tr.appendChild(tdConfirm);
+
+    const tdConfirmed = document.createElement("td");
+    const chkConfirmed = document.createElement("input");
+    chkConfirmed.type = "checkbox";
+    chkConfirmed.checked = b.confirmed;
+    chkConfirmed.addEventListener("change", () => { buttons[idx].confirmed = chkConfirmed.checked; updateYaml(); });
+    tdConfirmed.appendChild(chkConfirmed);
+    tr.appendChild(tdConfirmed);
+
+    tbody.appendChild(tr);
+  });
+  updateYaml();
+}
+
+function updateYaml() {
+  const lines = [
+    "# 夾具機台 fx_cyl_station HMI 按鈕簽核檔",
+    "# 由 hmi/signoff-review.html 審閱後產生；confirmed: true 才會出現在正式匯出。",
+    "buttons:",
+  ];
+  for (const b of buttons) {
+    lines.push(`  - { pin: ${b.pin}, permission: ${b.permission}, confirm: ${b.confirm}, confirmed: ${b.confirmed} }`);
+  }
+  document.getElementById("yamlOut").textContent = lines.join("\n");
+}
+
+document.getElementById("btnAllConfirm").addEventListener("click", () => {
+  buttons.forEach(b => b.confirmed = true);
+  render();
+});
+
+document.getElementById("btnReset").addEventListener("click", () => {
+  buttons = INITIAL_BUTTONS.map(b => ({ ...b }));
+  document.getElementById("copyStatus").textContent = "";
+  render();
+});
+
+document.getElementById("btnCopy").addEventListener("click", async () => {
+  const text = document.getElementById("yamlOut").textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    document.getElementById("copyStatus").textContent = "已複製到剪貼簿";
+  } catch {
+    document.getElementById("copyStatus").textContent = "複製失敗，請手動選取下方 YAML";
+  }
+});
+
+render();
+</script>
+</body>
+</html>
