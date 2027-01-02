@@ -5,7 +5,8 @@ use machine_model::schema_gen::generate_unit_type_schema;
 /// 版本庫中的 Schema 檔案必須等於產生器最新輸出。
 #[test]
 fn pinned_schema_matches_generator() {
-    let on_disk = include_str!("../../standards/schema/unit-type.schema.json");
+    let on_disk =
+        include_str!("../../standards/schema/unit-type.schema.json").replace("\r\n", "\n");
     let generated = generate_unit_type_schema();
     assert_eq!(
         on_disk, generated,
