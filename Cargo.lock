@@ -1914,7 +1914,7 @@ name = "machine-model"
 version = "0.1.0"
 dependencies = [
  "jsonschema",
- "plc-common",
+ "plc-common 0.1.0 (git+https://github.com/lovingrainbow/plc-common?tag=v0.3.0)",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -2638,6 +2638,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "plc-common"
+version = "0.1.0"
+source = "git+https://github.com/lovingrainbow/plc-common?tag=v0.3.0#01dd65d996e50d19fdf253844e6036bee8196a92"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3192,7 +3200,7 @@ name = "st-export"
 version = "0.1.0"
 dependencies = [
  "machine-model",
- "plc-common",
+ "plc-common 0.1.0 (git+https://github.com/lovingrainbow/plc-common?tag=v0.2.0)",
  "serde_json",
  "serde_yaml_ng",
 ]
