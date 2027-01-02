@@ -154,11 +154,22 @@ fn only_alarm_status_items_have_is_alarm_true() {
                         Some(&Value::Bool(true)),
                         "警報頁項目缺少 is_alarm: true：{item:?}"
                     );
+                    assert!(
+                        matches!(
+                            item.get("alarm_priority").and_then(Value::as_str),
+                            Some("high" | "medium")
+                        ),
+                        "警報頁項目缺少合法 alarm_priority：{item:?}"
+                    );
                     alarm_items += 1;
                 }
             }
         } else {
             assert!(!has_key(&view, "is_alarm"), "{name} 不應出現 is_alarm");
+            assert!(
+                !has_key(&view, "alarm_priority"),
+                "{name} 不應出現 alarm_priority"
+            );
             for card in cards {
                 if card["type"].as_str() == Some("status_group") {
                     other_lamp_items += card["items"].as_sequence().expect("items").len();
@@ -454,4 +465,140 @@ parameters:
     assert!(review.contains("- `machine.par_ratio`"), "{review}");
     assert!(review.contains("- `machine.man_step`"), "{review}");
     assert!(review.contains("- `machine.par_arr`"), "{review}");
+}
+
+fn alarm_items_by_tag(out: &Output) -> std::collections::BTreeMap<String, Value> {
+    let text = file(out, "config/views/alarms.yaml").expect("警報頁");
+    let view: Value = serde_yaml_ng::from_str(text).expect("YAML");
+    let mut map = std::collections::BTreeMap::new();
+    for card in view["cards"].as_sequence().expect("cards") {
+        for item in card["items"].as_sequence().expect("items") {
+            let tag = item["tag"].as_str().expect("tag").to_owned();
+            map.insert(tag, item.clone());
+        }
+    }
+    map
+}
+
+#[test]
+fn fixture_alarms_export_estop_high_and_timeout_medium() {
+    let out = run(&signoff(&read("hmi/signoff.yaml")), true);
+    let items = alarm_items_by_tag(&out);
+
+    let estop = &items["plc1.M_EstopAlarm"];
+    assert_eq!(estop["alarm_priority"].as_str(), Some("high"));
+    assert_eq!(estop["is_alarm"].as_bool(), Some(true));
+    assert_eq!(estop["label"].as_str(), Some("緊急停止警報"));
+
+    for (tag, expected_label) in [
+        ("plc1.M_StationFault", "站異常"),
+        ("plc1.M_CylErrExt", "伸出逾時"),
+        ("plc1.M_CylErrRet", "縮回逾時"),
+    ] {
+        let item = &items[tag];
+        assert_eq!(item["alarm_priority"].as_str(), Some("medium"), "{tag}");
+        assert_eq!(item["is_alarm"].as_bool(), Some(true), "{tag}");
+        assert_eq!(item["label"].as_str(), Some(expected_label), "{tag}");
+    }
+}
+
+#[test]
+fn alarm_priority_boundary_69_medium_70_high_and_message_overrides() {
+    let root_type = "\
+id: root_alarm_test
+version: 1
+title: 根機台
+ctrl:
+  at_running: { type: bool, label: 運轉中 }
+  error_estop: { message: 緊急停止, priority: 90 }
+  error_p69: { message: 邊界69, priority: 69 }
+  error_p70: { message: 邊界70, priority: 70 }
+  error_p1: { message: 最低優先, priority: 1 }
+  error_p100: { message: 最高優先, priority: 100 }
+  error_default: { message: 預設優先 }
+parts:
+  cyl: single_cyl
+";
+    let cyl_type = "\
+id: single_cyl
+version: 1
+title: 單動氣缸
+ctrl:
+  error_on: { message: ON 端逾時 }
+  error_off: { message: OFF 端逾時 }
+  error_blank: { message: 空白標籤後備, priority: 70 }
+  error_fallback: { message: 類型預設逾時 }
+";
+    let (catalog, _) = UnitCatalog::standard()
+        .with_local(&[("root_alarm_test", root_type), ("single_cyl", cyl_type)])
+        .expect("類型");
+    let machine_yaml = "\
+schema_version: 2
+machine:
+  id: alarm_boundary_demo
+  plcs:
+    - { id: plc1, family: inovance_easy }
+units:
+  - id: machine
+    type: root_alarm_test
+    type_version: 1
+    bind:
+      at_running: plc1.M_Running
+      error_estop: plc1.M_Estop
+      error_p69: plc1.M_P69
+      error_p70: plc1.M_P70
+      error_p1: plc1.M_P1
+      error_p100: plc1.M_P100
+      error_default: plc1.M_Default
+      cyl: cyl_clamp
+  - id: cyl_clamp
+    type: single_cyl
+    type_version: 1
+    bind:
+      error_on: plc1.M_ErrOn
+      error_off: plc1.M_ErrOff
+      error_blank: plc1.M_ErrBlank
+      error_fallback: plc1.M_ErrFallback
+    messages:
+      error_on: 夾緊逾時
+tags:
+  - { id: plc1.M_Running, address: M0, type: bool }
+  - { id: plc1.M_Estop, address: M1, type: bool, safety_monitor: true }
+  - { id: plc1.M_P69, address: M2, type: bool }
+  - { id: plc1.M_P70, address: M3, type: bool }
+  - { id: plc1.M_P1, address: M4, type: bool }
+  - { id: plc1.M_P100, address: M5, type: bool }
+  - { id: plc1.M_Default, address: M6, type: bool }
+  - { id: plc1.M_ErrOn, address: M10, type: bool, label: ON端異常 }
+  - { id: plc1.M_ErrOff, address: M11, type: bool, label: 鬆開逾時 }
+  - { id: plc1.M_ErrBlank, address: M12, type: bool, label: '   ' }
+  - { id: plc1.M_ErrFallback, address: M13, type: bool }
+";
+    let model = machine_model::load_checked(machine_yaml, &catalog)
+        .expect("機台")
+        .resolved;
+    let out = export(&model, &catalog, &Signoff::default(), false).expect("匯出");
+    let items = alarm_items_by_tag(&out);
+
+    for (tag, expected_priority, expected_label) in [
+        ("plc1.M_Estop", "high", "緊急停止"),
+        ("plc1.M_P69", "medium", "邊界69"),
+        ("plc1.M_P70", "high", "邊界70"),
+        ("plc1.M_P1", "medium", "最低優先"),
+        ("plc1.M_P100", "high", "最高優先"),
+        ("plc1.M_Default", "medium", "預設優先"),
+        ("plc1.M_ErrOn", "medium", "夾緊逾時"),
+        ("plc1.M_ErrOff", "medium", "鬆開逾時"),
+        ("plc1.M_ErrBlank", "high", "空白標籤後備"),
+        ("plc1.M_ErrFallback", "medium", "類型預設逾時"),
+    ] {
+        let item = &items[tag];
+        assert_eq!(item["is_alarm"].as_bool(), Some(true), "{tag}");
+        assert_eq!(
+            item["alarm_priority"].as_str(),
+            Some(expected_priority),
+            "{tag}"
+        );
+        assert_eq!(item["label"].as_str(), Some(expected_label), "{tag}");
+    }
 }

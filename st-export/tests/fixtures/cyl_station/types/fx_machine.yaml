@@ -18,6 +18,6 @@ ctrl:
   at_state: { type: int16 }
   at_running: {}
   at_stopping: {}
-  error_estop: { message: 緊急停止 }
+  error_estop: { message: 緊急停止, priority: 90 }
 parts:
   stn: fx_station

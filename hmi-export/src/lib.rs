@@ -309,7 +309,7 @@ impl<'a> Generator<'a> {
                 &title,
                 pins,
                 LampKind::Alarm,
-                |p, t| p.message.as_deref().unwrap_or_else(|| label(p, t)),
+                |p, t| alarm_label(unit, p, t),
             ));
         }
         cards
@@ -374,7 +374,12 @@ impl<'a> Generator<'a> {
                     .iter()
                     .map(|t| {
                         let label = t.label.as_deref().unwrap_or(&t.id);
-                        (format!("{} {label}", t.address), *t, t.unit.as_deref())
+                        CardRow {
+                            label: format!("{} {label}", t.address),
+                            tag: t,
+                            unit: t.unit.as_deref(),
+                            alarm_priority: None,
+                        }
                     })
                     .collect();
                 cards.extend(rows_to_cards(
@@ -451,11 +456,38 @@ fn label<'a>(pin: &'a ResolvedPin, tag: &'a ResolvedTag) -> &'a str {
     tag.label.as_deref().unwrap_or(&pin.label)
 }
 
+/// 依覆寫優先序決定警報文字：`units[].messages` > 非空 `tags[].label` > 類型檔預設 `message`。
+fn alarm_label<'a>(unit: &'a ResolvedUnit, pin: &'a ResolvedPin, tag: &'a ResolvedTag) -> &'a str {
+    unit.messages
+        .get(&pin.pin)
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| tag.label.as_deref().filter(|s| !s.trim().is_empty()))
+        .or(pin.message.as_deref())
+        .unwrap_or_else(|| label(pin, tag))
+}
+
+/// 依 `priority`（省略預設 `50`）換算 HMI `alarm_priority`（規格：`70～100` → `high`，`1～69` → `medium`）。
+fn alarm_priority(pin: &ResolvedPin) -> &'static str {
+    if pin.priority.unwrap_or(50) >= 70 {
+        "high"
+    } else {
+        "medium"
+    }
+}
+
 /// 指示燈用途：區分一般狀態與進 HMI 警報中心的布林警報。
 #[derive(Clone, Copy)]
 enum LampKind {
     Indicator,
     Alarm,
+}
+
+struct CardRow<'a> {
+    label: String,
+    tag: &'a ResolvedTag,
+    unit: Option<&'a str>,
+    alarm_priority: Option<&'static str>,
 }
 
 fn split<'a>(
@@ -468,44 +500,42 @@ fn split<'a>(
 ) -> Vec<Value> {
     let rows = pins
         .into_iter()
-        .map(|(p, t)| {
-            let unit = p.unit.as_deref().or(t.unit.as_deref());
-            (name(p, t).to_owned(), t, unit)
+        .map(|(p, t)| CardRow {
+            label: name(p, t).to_owned(),
+            tag: t,
+            unit: p.unit.as_deref().or(t.unit.as_deref()),
+            alarm_priority: matches!(lamp_kind, LampKind::Alarm).then(|| alarm_priority(p)),
         })
         .collect();
     rows_to_cards(&format!("{unit}_{kind}"), title, rows, lamp_kind)
 }
 
 /// bool 放指示燈卡，其餘純量放數值卡；陣列沒有對應卡片，略過。
-fn rows_to_cards(
-    id: &str,
-    title: &str,
-    rows: Vec<(String, &ResolvedTag, Option<&str>)>,
-    kind: LampKind,
-) -> Vec<Value> {
+fn rows_to_cards(id: &str, title: &str, rows: Vec<CardRow<'_>>, kind: LampKind) -> Vec<Value> {
     let (on, is_alarm) = match kind {
         LampKind::Indicator => (GREEN, false),
         LampKind::Alarm => (RED, true),
     };
     let (mut lamps, mut metrics) = (Vec::new(), Vec::new());
-    for (label, tag, unit) in rows {
-        match scalar(tag) {
+    for row in rows {
+        match scalar(row.tag) {
             None => {}
             Some(ScalarType::Bool) => {
                 let mut item = json!({
-                    "label": label, "tag": tag.id, "active_color": on, "inactive_color": GREY,
+                    "label": row.label, "tag": row.tag.id, "active_color": on, "inactive_color": GREY,
                 });
                 if is_alarm {
                     item["is_alarm"] = json!(true);
+                    item["alarm_priority"] = json!(row.alarm_priority.unwrap_or("medium"));
                 }
                 lamps.push(item);
             }
             Some(ty) => {
                 let float = matches!(ty, ScalarType::Float32 | ScalarType::Float64);
                 metrics.push(json!({
-                    "label": label,
-                    "tag": tag.id,
-                    "unit": unit.unwrap_or_default(),
+                    "label": row.label,
+                    "tag": row.tag.id,
+                    "unit": row.unit.unwrap_or_default(),
                     "format": if float { "%.2f" } else { "%d" },
                 }));
             }
