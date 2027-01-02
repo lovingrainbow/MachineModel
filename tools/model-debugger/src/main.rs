@@ -316,6 +316,8 @@ mod tests {
             max: String::new(),
             default_val: String::new(),
             message: String::new(),
+            action: None,
+            values: None,
         });
         draft.ctrl.push(CtrlPinDraft {
             prefix: "error".to_string(),
@@ -327,6 +329,8 @@ mod tests {
             max: String::new(),
             default_val: String::new(),
             message: "震動送料機卡料警報".to_string(),
+            action: None,
+            values: None,
         });
 
         // 檢核 SC2 / SC3 規範
@@ -617,6 +621,8 @@ mod tests {
             default_val: String::new(),
             // 包含全形冒號、全形逗點、括號、空白等中文字元
             message: "異常：送料機卡料，請檢查進料通道（手動排除後復歸）".to_string(),
+            action: None,
+            values: None,
         });
 
         // 1. 驗證草稿驗證通過
@@ -718,6 +724,103 @@ mod tests {
         assert!(!expected_type_file.exists(), "磁碟實體檔案應一併被移除");
 
         // 清理暫存目錄
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_type_editor_preserves_values_and_action_on_save() {
+        use crate::type_editor::{TypeEditorModalState, UnitTypeDraft};
+        use machine_model::unit_type::{WriteAction, parse_unit_type};
+
+        let raw = "\
+id: custom_mode_ctrl
+version: 1
+title: 模式控制器
+ctrl:
+  man_start: { type: bool, action: pulse, label: 啟動 }
+  man_mode:
+    type: int16
+    label: 運轉模式
+    values:
+      0: 停止
+      2: 自動
+      5: 手動
+  at_state:
+    type: int16
+    values:
+      0: 停止
+      1: 原點復歸
+      4: \"異常：急停\"
+parts: {}
+";
+        let ut = parse_unit_type("custom_mode_ctrl.yaml", raw).unwrap();
+
+        // 1. 經由 TypeEditorModalState 開啟編輯並改標題、切換分頁後儲存
+        let mut modal = TypeEditorModalState::default();
+        modal.open_edit(&ut);
+        modal.draft.title = "模式控制器（已編輯）".to_string();
+        modal.sync_form_to_yaml();
+        assert!(
+            modal.validation_errors.is_empty(),
+            "編輯後應通過驗證：{:?}",
+            modal.validation_errors
+        );
+        modal.sync_yaml_to_form().unwrap();
+        modal.sync_form_to_yaml();
+
+        // 2. 寫入磁碟並重新載入，確認 values 與 action 完全保留
+        let temp_dir = std::env::temp_dir().join(format!(
+            "model_debugger_values_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let machine_file = temp_dir.join("machine.yaml");
+
+        let mut p = ProjectModel::demo();
+        p.save_custom_type_to_disk("custom_mode_ctrl", &modal.raw_yaml, Some(&temp_dir))
+            .expect("儲存含 values 的自訂類型應成功");
+        p.save_to_disk(machine_file.to_str().unwrap())
+            .expect("儲存專案應成功");
+
+        let loaded = ProjectModel::load_from_disk(machine_file.to_str().unwrap())
+            .expect("重新載入專案應成功");
+        let reloaded_ut = loaded.catalog.get("custom_mode_ctrl").unwrap();
+        assert_eq!(reloaded_ut.title, "模式控制器（已編輯）");
+        assert_eq!(
+            reloaded_ut.ctrl.get("man_start").unwrap().action,
+            Some(WriteAction::Pulse)
+        );
+        let man_mode_vals = reloaded_ut
+            .ctrl
+            .get("man_mode")
+            .unwrap()
+            .values
+            .as_ref()
+            .expect("man_mode 的 values 不應遺失");
+        assert_eq!(man_mode_vals.get(&0).map(String::as_str), Some("停止"));
+        assert_eq!(man_mode_vals.get(&2).map(String::as_str), Some("自動"));
+        assert_eq!(man_mode_vals.get(&5).map(String::as_str), Some("手動"));
+
+        let at_state_vals = reloaded_ut
+            .ctrl
+            .get("at_state")
+            .unwrap()
+            .values
+            .as_ref()
+            .expect("at_state 的 values 不應遺失");
+        assert_eq!(at_state_vals.get(&1).map(String::as_str), Some("原點復歸"));
+        assert_eq!(
+            at_state_vals.get(&4).map(String::as_str),
+            Some("異常：急停")
+        );
+
+        // 也確認 UnitTypeDraft::from_yaml_str 往返一致
+        let roundtrip = UnitTypeDraft::from_yaml_str(&modal.raw_yaml).unwrap();
+        assert_eq!(roundtrip.ctrl.len(), 3);
+
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

@@ -3,10 +3,12 @@
 //! 提供視覺化表單與 YAML 原始碼雙向編輯，支援新建、編輯、複製、刪除自訂 Unit 類型，
 //! 並即時呼叫 machine_model 核心的 SC2 / SC3 規範檢核。
 
+use std::collections::BTreeMap;
+
 use machine_model::diag::Diagnostic;
 use machine_model::naming;
 use machine_model::schema::Scalar;
-use machine_model::unit_type::{UnitType, parse_unit_type};
+use machine_model::unit_type::{UnitType, WriteAction, parse_unit_type};
 
 use crate::model::escape_yaml_str;
 
@@ -42,6 +44,8 @@ pub struct CtrlPinDraft {
     pub max: String,
     pub default_val: String,
     pub message: String,
+    pub action: Option<WriteAction>,
+    pub values: Option<BTreeMap<i64, String>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -87,6 +91,8 @@ impl UnitTypeDraft {
                     max: String::new(),
                     default_val: String::new(),
                     message: String::new(),
+                    action: None,
+                    values: None,
                 },
                 CtrlPinDraft {
                     prefix: "at".to_string(),
@@ -98,6 +104,8 @@ impl UnitTypeDraft {
                     max: String::new(),
                     default_val: String::new(),
                     message: String::new(),
+                    action: None,
+                    values: None,
                 },
                 CtrlPinDraft {
                     prefix: "error".to_string(),
@@ -109,6 +117,8 @@ impl UnitTypeDraft {
                     max: String::new(),
                     default_val: String::new(),
                     message: "單元動作逾時異常".to_string(),
+                    action: None,
+                    values: None,
                 },
             ],
             parts: Vec::new(),
@@ -161,6 +171,8 @@ impl UnitTypeDraft {
                     max: pin.max.map(|v| v.to_string()).unwrap_or_default(),
                     default_val: default_str,
                     message: pin.message.clone().unwrap_or_default(),
+                    action: pin.action,
+                    values: pin.values.clone(),
                 });
             }
         }
@@ -295,11 +307,32 @@ impl UnitTypeDraft {
                         props.push(format!("unit: {}", p.unit.trim()));
                     }
                 } else {
-                    if !p.ty.trim().is_empty() && p.ty.trim() != "bool" {
+                    if !p.ty.trim().is_empty() && (p.ty.trim() != "bool" || p.values.is_some()) {
                         props.push(format!("type: {}", p.ty.trim()));
                     }
                     if !p.unit.trim().is_empty() {
                         props.push(format!("unit: {}", p.unit.trim()));
+                    }
+                    if let Some(action) = p.action.filter(|_| p.prefix == "man") {
+                        let act = match action {
+                            WriteAction::Pulse => "pulse",
+                            WriteAction::Jog => "jog",
+                            WriteAction::Latch => "latch",
+                            WriteAction::Heartbeat => "heartbeat",
+                        };
+                        props.push(format!("action: {}", act));
+                    }
+                }
+
+                if let Some(ref values) = p.values {
+                    if values.is_empty() {
+                        props.push("values: {}".to_string());
+                    } else {
+                        let entries: Vec<String> = values
+                            .iter()
+                            .map(|(k, v)| format!("{}: {}", k, escape_yaml_str(v)))
+                            .collect();
+                        props.push(format!("values: {{ {} }}", entries.join(", ")));
                     }
                 }
 

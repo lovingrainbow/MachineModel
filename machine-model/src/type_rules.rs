@@ -15,6 +15,7 @@ pub(crate) fn check(types: &BTreeMap<String, UnitType>) -> Vec<Diagnostic> {
         check_unique_names(t, &mut out);
         check_par_ranges(t, &mut out);
         check_error_pins(t, &mut out);
+        check_pin_values(t, &mut out);
         check_function_spelling(t, &mut out);
     }
     check_parts(types, &mut out);
@@ -107,6 +108,60 @@ fn check_error_pins(t: &UnitType, out: &mut Vec<Diagnostic>) {
                 format!("types[{}].ctrl[{name}]", t.id),
                 "error_ 接腳的型別必須是 bool",
             ));
+        }
+    }
+}
+
+fn check_pin_values(t: &UnitType, out: &mut Vec<Diagnostic>) {
+    for (name, pin) in &t.ctrl.0 {
+        let Some(values) = &pin.values else {
+            continue;
+        };
+        let Some((prefix, _)) = naming::split(name) else {
+            continue;
+        };
+        let loc = format!("types[{}].ctrl[{name}]", t.id);
+        if !matches!(prefix, Prefix::At | Prefix::Man) {
+            out.push(Diagnostic::error(
+                "U26",
+                &loc,
+                "`values` 只能用於 `at_` 或 `man_` 接腳",
+            ));
+            continue;
+        }
+        let dt = pin
+            .type_text(prefix)
+            .and_then(|text| DataType::parse(text).ok());
+        let Some(bounds) = dt.filter(|d| !d.array).and_then(|d| d.int_bounds()) else {
+            out.push(Diagnostic::error(
+                "U26",
+                &loc,
+                "`values` 只能用於非陣列整數標量型別的 `at_` 或 `man_` 接腳",
+            ));
+            continue;
+        };
+        if values.is_empty() {
+            out.push(Diagnostic::error("U26", &loc, "`values` 映射表不可為空"));
+        }
+        let (lo, hi) = bounds;
+        for (k, v) in values {
+            if *k < lo || *k > hi {
+                out.push(Diagnostic::error(
+                    "U26",
+                    &loc,
+                    format!(
+                        "`values` 的整數鍵 `{k}` 超出型別 `{}` 的範圍（{lo}..={hi}）",
+                        pin.type_text(prefix).unwrap_or("")
+                    ),
+                ));
+            }
+            if v.trim().is_empty() {
+                out.push(Diagnostic::error(
+                    "U26",
+                    &loc,
+                    format!("`values` 中鍵 `{k}` 的名稱不得為空或純空白"),
+                ));
+            }
         }
     }
 }

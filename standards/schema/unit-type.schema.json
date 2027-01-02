@@ -6,6 +6,11 @@
       "patternProperties": {
         "^at_": {
           "additionalProperties": false,
+          "if": {
+            "required": [
+              "values"
+            ]
+          },
           "properties": {
             "label": {
               "type": "string"
@@ -37,7 +42,35 @@
             },
             "unit": {
               "type": "string"
+            },
+            "values": {
+              "additionalProperties": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "minProperties": 1,
+              "propertyNames": {
+                "pattern": "^-?(0|[1-9][0-9]*)$"
+              },
+              "type": "object"
             }
+          },
+          "then": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "int16",
+                  "uint16",
+                  "int32",
+                  "uint32",
+                  "int64",
+                  "uint64"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
           },
           "type": "object"
         },
@@ -178,11 +211,48 @@
         },
         "^man_": {
           "additionalProperties": false,
-          "if": {
-            "required": [
-              "action"
-            ]
-          },
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "action"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "bool"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "values"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "int16",
+                      "uint16",
+                      "int32",
+                      "uint32",
+                      "int64",
+                      "uint64"
+                    ]
+                  }
+                },
+                "required": [
+                  "type"
+                ]
+              }
+            }
+          ],
           "properties": {
             "action": {
               "enum": [
@@ -222,15 +292,17 @@
             },
             "unit": {
               "type": "string"
-            }
-          },
-          "then": {
-            "properties": {
-              "type": {
-                "enum": [
-                  "bool"
-                ]
-              }
+            },
+            "values": {
+              "additionalProperties": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "minProperties": 1,
+              "propertyNames": {
+                "pattern": "^-?(0|[1-9][0-9]*)$"
+              },
+              "type": "object"
             }
           },
           "type": "object"

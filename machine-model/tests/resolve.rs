@@ -262,3 +262,89 @@ fn write_candidate_is_fail_closed_without_bindings() {
     assert!(!t.write_candidate);
     assert!(t.write_candidate_reason().contains("沒有綁定"));
 }
+
+#[test]
+fn resolved_pin_carries_values_and_omits_when_absent() {
+    // 舊類型檔（無 values）的 ResolvedPin 不帶 values，序列化也不多出 values 欄位
+    let r_old = resolved();
+    let old_mode = r_old
+        .pins
+        .iter()
+        .find(|p| p.unit_id == "machine" && p.pin == "at_mode")
+        .unwrap();
+    assert_eq!(old_mode.values, None);
+    let old_yaml = serde_yaml_ng::to_string(&r_old).unwrap();
+    assert!(!old_yaml.contains("values:"), "{old_yaml}");
+
+    // 有宣告 values 的本地類型：ResolvedPin 與序列化皆帶出對照表
+    let local_type = "\
+id: mode_ctrl
+version: 1
+title: 模式控制
+ctrl:
+  man_mode:
+    type: int16
+    values:
+      0: 停止
+      2: 自動
+      5: 手動
+  at_state:
+    type: int16
+    values:
+      0: 停止
+      1: 原點復歸
+      2: 自動
+";
+    let (catalog, _) = UnitCatalog::standard()
+        .with_local(&[("mode_ctrl.yaml", local_type)])
+        .unwrap();
+    let yaml = "\
+schema_version: 2
+machine:
+  id: demo
+  plcs:
+    - { id: plc1, family: inovance_easy }
+units:
+  - id: machine
+    type: mode_ctrl
+    type_version: 1
+    bind:
+      man_mode: plc1.D_ModeCmd
+      at_state: plc1.D_StateAct
+tags:
+  - { id: plc1.D_ModeCmd, address: D200, type: int16 }
+  - { id: plc1.D_StateAct, address: D201, type: int16 }
+";
+    let checked = machine_model::load_checked(yaml, &catalog).unwrap();
+    let man_mode = checked
+        .resolved
+        .operations()
+        .find(|p| p.pin == "man_mode")
+        .unwrap();
+    let at_state = checked
+        .resolved
+        .pins
+        .iter()
+        .find(|p| p.pin == "at_state")
+        .unwrap();
+    assert_eq!(
+        man_mode
+            .values
+            .as_ref()
+            .unwrap()
+            .get(&5)
+            .map(String::as_str),
+        Some("手動")
+    );
+    assert_eq!(
+        at_state
+            .values
+            .as_ref()
+            .unwrap()
+            .get(&1)
+            .map(String::as_str),
+        Some("原點復歸")
+    );
+    let dumped = serde_yaml_ng::to_string(&checked.resolved).unwrap();
+    assert!(dumped.contains("原點復歸"), "{dumped}");
+}

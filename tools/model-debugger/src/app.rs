@@ -4274,6 +4274,8 @@ impl ModelDebuggerApp {
                                                             max: String::new(),
                                                             default_val: String::new(),
                                                             message: String::new(),
+                                                            action: None,
+                                                            values: None,
                                                         },
                                                     );
                                                     form_changed = true;
@@ -4528,6 +4530,16 @@ impl ModelDebuggerApp {
                                                                 .changed()
                                                             {
                                                                 form_changed = true;
+                                                            }
+                                                            if let Some(ref vals) = pin.values {
+                                                                ui.label(
+                                                                    RichText::new(format!(
+                                                                        "values: {} 項",
+                                                                        vals.len()
+                                                                    ))
+                                                                    .small()
+                                                                    .color(Color32::LIGHT_BLUE),
+                                                                );
                                                             }
                                                         }
                                                     });

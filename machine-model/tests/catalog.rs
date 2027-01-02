@@ -144,3 +144,46 @@ fn local_types_are_checked_against_the_combined_catalog() {
     let err = std.with_local(&[("c.yaml", bad.as_str())]).unwrap_err();
     assert_eq!(err.iter().map(|d| d.code).collect::<Vec<_>>(), ["U18"]);
 }
+
+#[test]
+fn u26_values_keys_must_fit_integer_type_bounds() {
+    let pin = |prefix: &str, ty_: &str, key: i64| {
+        ty(
+            "t",
+            1,
+            &format!("ctrl:\n  {prefix}_m: {{ type: {ty_}, values: {{ {key}: 狀態 }} }}\n"),
+        )
+    };
+    // 合法邊界值
+    for (prefix, ty_, key) in [
+        ("at", "int16", -32768),
+        ("at", "int16", 32767),
+        ("man", "uint16", 0),
+        ("man", "uint16", 65535),
+        ("at", "int32", -2_147_483_648),
+        ("at", "int32", 2_147_483_647),
+        ("man", "uint32", 0),
+        ("man", "uint32", 4_294_967_295),
+    ] {
+        assert!(
+            build(&[("t.yaml", pin(prefix, ty_, key))]).is_ok(),
+            "{prefix} {ty_} {key}"
+        );
+    }
+    // 超出型別可表示範圍：U26
+    for (prefix, ty_, key) in [
+        ("at", "uint16", -1),
+        ("man", "uint16", 65536),
+        ("at", "int16", -32769),
+        ("man", "int16", 32768),
+        ("at", "uint32", -1),
+        ("man", "uint32", 4_294_967_296),
+        ("at", "uint64", -1),
+    ] {
+        assert_eq!(
+            err_codes(&[("t.yaml", pin(prefix, ty_, key))]),
+            ["U26"],
+            "{prefix} {ty_} {key}"
+        );
+    }
+}

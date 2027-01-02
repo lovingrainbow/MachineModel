@@ -10,6 +10,8 @@ const SCALARS: &[&str] = &[
     "bool", "int16", "uint16", "int32", "uint32", "int64", "uint64", "float32", "float64",
 ];
 
+const INT_SCALARS: &[&str] = &["int16", "uint16", "int32", "uint32", "int64", "uint64"];
+
 const STRING_N: &str = "^string:[1-9][0-9]*$";
 const ARRAY: &str = "^(bool|int16|uint16|int32|uint32|int64|uint64|float32|float64)\\[([1-9]|[1-9][0-9]|[1-4][0-9][0-9]|500)\\]$";
 
@@ -22,6 +24,24 @@ fn scalar_enum() -> Value {
             .map(|s| Value::String((*s).to_owned()))
             .collect(),
     )
+}
+
+fn int_scalar_enum() -> Value {
+    Value::Array(
+        INT_SCALARS
+            .iter()
+            .map(|s| Value::String((*s).to_owned()))
+            .collect(),
+    )
+}
+
+fn values_schema() -> Value {
+    serde_json::json!({
+        "type": "object",
+        "minProperties": 1,
+        "propertyNames": { "pattern": "^-?(0|[1-9][0-9]*)$" },
+        "additionalProperties": { "type": "string", "minLength": 1 },
+    })
 }
 
 fn type_any() -> Value {
@@ -53,11 +73,38 @@ fn per_prefix(prefix: Prefix) -> Value {
                 "label": label,
                 "unit": unit,
                 "action": { "enum": ["pulse", "jog", "latch", "heartbeat"] },
+                "values": values_schema(),
             },
-            "if": { "required": ["action"] },
-            "then": { "properties": { "type": { "enum": ["bool"] } } },
+            "allOf": [
+                {
+                    "if": { "required": ["action"] },
+                    "then": { "properties": { "type": { "enum": ["bool"] } } },
+                },
+                {
+                    "if": { "required": ["values"] },
+                    "then": {
+                        "required": ["type"],
+                        "properties": { "type": { "enum": int_scalar_enum() } },
+                    },
+                },
+            ],
         }),
-        Prefix::Cmd | Prefix::Ena | Prefix::At | Prefix::Sts | Prefix::Count => {
+        Prefix::At => serde_json::json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "type": type_any(),
+                "label": label,
+                "unit": unit,
+                "values": values_schema(),
+            },
+            "if": { "required": ["values"] },
+            "then": {
+                "required": ["type"],
+                "properties": { "type": { "enum": int_scalar_enum() } },
+            },
+        }),
+        Prefix::Cmd | Prefix::Ena | Prefix::Sts | Prefix::Count => {
             serde_json::json!({
                 "type": "object",
                 "additionalProperties": false,

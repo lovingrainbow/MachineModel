@@ -148,7 +148,9 @@ fn writes_then_calls_parents_first_then_reads() {
 
 #[test]
 fn unbound_par_keeps_type_default() {
-    let machine = MACHINE.replace("      par_time: plc1.D_Time\n", "");
+    let machine = MACHINE
+        .replace('\r', "")
+        .replace("      par_time: plc1.D_Time\n", "");
     let files = run(&machine, &catalog()).expect("匯出");
     let st = file(&files, "machine.st");
     assert!(st.contains("par_time : INT := 3000;"), "{st}");
@@ -177,7 +179,7 @@ fn type_without_st_equivalent_is_u25_for_pin_and_tag() {
 
 #[test]
 fn tag_used_as_input_and_output_is_an_error() {
-    let machine = MACHINE.replace(
+    let machine = MACHINE.replace('\r', "").replace(
         "      man_ext: plc1.M_Man\n",
         "      cmd_ext: plc1.M_AtExt\n",
     );

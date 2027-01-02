@@ -142,6 +142,8 @@ pub struct ResolvedPin {
     pub max: Option<f64>,
     pub default: Option<Scalar>,
     pub action: Option<WriteAction>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub values: Option<BTreeMap<i64, String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -414,6 +416,7 @@ fn resolve_pins(
                 max: pin.max,
                 default: pin.default.clone(),
                 action: pin.action,
+                values: pin.values.clone(),
             });
         }
     }

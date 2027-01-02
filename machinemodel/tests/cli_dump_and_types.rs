@@ -140,3 +140,45 @@ fn check_types_dir_runs_type_layer_rules_on_merged_catalog() {
     assert_eq!(code(&out), Some(1));
     assert!(stderr(&out).contains("U12"), "{}", stderr(&out));
 }
+
+#[test]
+fn dump_outputs_pin_values_when_present_and_omits_on_legacy_types() {
+    let legacy = run(&["dump", &fixture().display().to_string(), "-f", "json"]);
+    assert_eq!(code(&legacy), Some(0), "{}", stderr(&legacy));
+    let legacy_json: serde_json::Value = serde_json::from_str(&stdout(&legacy)).unwrap();
+    let legacy_pins = legacy_json["pins"].as_array().unwrap();
+    assert!(
+        legacy_pins.iter().all(|p| p.get("values").is_none()),
+        "舊類型檔不應輸出 values 欄位"
+    );
+
+    let dir = fresh_dir("cli-dump-values");
+    std::fs::create_dir_all(dir.join("types")).unwrap();
+    std::fs::write(
+        dir.join("types/mode_ctrl.yaml"),
+        "id: mode_ctrl\nversion: 1\ntitle: 模式控制\nctrl:\n  man_mode:\n    type: int16\n    values:\n      0: 停止\n      2: 自動\n  at_state:\n    type: int16\n    values:\n      0: 停止\n      1: 原點復歸\n",
+    )
+    .unwrap();
+    let machine_path = dir.join("machine.yaml");
+    std::fs::write(
+        &machine_path,
+        "schema_version: 2\nmachine:\n  id: demo\n  plcs:\n    - { id: plc1, family: inovance_easy }\nunits:\n  - { id: machine, type: mode_ctrl, type_version: 1, bind: { man_mode: plc1.D_Cmd, at_state: plc1.D_Act } }\ntags:\n  - { id: plc1.D_Cmd, address: D200, type: int16 }\n  - { id: plc1.D_Act, address: D201, type: int16 }\n",
+    )
+    .unwrap();
+
+    let json_out = run(&["dump", &machine_path.display().to_string(), "-f", "json"]);
+    assert_eq!(code(&json_out), Some(0), "{}", stderr(&json_out));
+    let v: serde_json::Value = serde_json::from_str(&stdout(&json_out)).unwrap();
+    let pins = v["pins"].as_array().unwrap();
+    let man_mode = pins.iter().find(|p| p["pin"] == "man_mode").unwrap();
+    assert_eq!(man_mode["values"]["0"], "停止");
+    assert_eq!(man_mode["values"]["2"], "自動");
+
+    let yaml_out = run(&["dump", &machine_path.display().to_string()]);
+    assert_eq!(code(&yaml_out), Some(0), "{}", stderr(&yaml_out));
+    assert!(
+        stdout(&yaml_out).contains("原點復歸"),
+        "{}",
+        stdout(&yaml_out)
+    );
+}

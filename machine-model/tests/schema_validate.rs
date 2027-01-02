@@ -134,3 +134,38 @@ fn action_is_only_for_bool_man_pins() {
     both_fail(&with("  man_mode: { type: int16, action: latch }\n"));
     both_fail(&with("  at_start: { action: pulse }\n"));
 }
+
+#[test]
+fn values_is_only_for_integer_at_and_man_pins() {
+    for ty in ["int16", "uint16", "int32", "uint32", "int64", "uint64"] {
+        both_pass(&with(&format!(
+            "  at_state: {{ type: {ty}, values: {{ 0: 停止, 2: 自動 }} }}\n"
+        )));
+        both_pass(&with(&format!(
+            "  man_mode: {{ type: {ty}, values: {{ 0: 停止, 5: 手動 }} }}\n"
+        )));
+    }
+    both_pass(&with(
+        "  at_state: { type: int16, values: { -1: 異常, 0: 正常 } }\n",
+    ));
+
+    for bad in [
+        with("  at_state: { values: { 0: 停止 } }\n"),
+        with("  man_mode: { values: { 0: 停止 } }\n"),
+        with("  at_state: { type: bool, values: { 0: 停止 } }\n"),
+        with("  man_speed: { type: float32, values: { 0: 低速 } }\n"),
+        with("  at_str: { type: 'string:8', values: { 0: A } }\n"),
+        with("  at_arr: { type: 'int16[2]', values: { 0: A } }\n"),
+        with("  par_mode: { type: int16, min: 0, max: 2, default: 0, values: { 0: A } }\n"),
+        with("  sts_mode: { type: int16, values: { 0: A } }\n"),
+        with("  error_e: { message: 異常, values: { 0: A } }\n"),
+        with("  at_state: { type: int16, values: {} }\n"),
+        with("  at_state: { type: int16, values: { 0: '' } }\n"),
+        with("  at_state: { type: int16, values: { abc: 停止 } }\n"),
+        with("  man_mode: { type: int16, action: pulse, values: { 0: 停止 } }\n"),
+        with("  man_mode: { type: bool, action: pulse, values: { 0: 停止 } }\n"),
+        with("  man_mode: { action: pulse, values: { 0: 停止 } }\n"),
+    ] {
+        both_fail(&bad);
+    }
+}

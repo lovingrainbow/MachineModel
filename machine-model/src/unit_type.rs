@@ -2,6 +2,8 @@
 //!
 //! 這裡的檢查是程式碼版；`schema` feature 之後會用 JSON Schema 再驗一次，兩者必須一致。
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::diag::Diagnostic;
@@ -58,6 +60,49 @@ pub struct CtrlPin {
     pub message: Option<String>,
     /// 寫入模式，只用於 bool 的 `man_` 接腳；省略時只能直接寫值。
     pub action: Option<WriteAction>,
+    /// 整數狀態／模式值對照表（整數 → 名稱），只用於整數標量 `at_*` 或 `man_*` 接腳（規格 §4.1、U26）。
+    #[serde(default, deserialize_with = "deserialize_values")]
+    pub values: Option<BTreeMap<i64, String>>,
+}
+
+fn deserialize_values<'de, D>(deserializer: D) -> Result<Option<BTreeMap<i64, String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct ValuesVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for ValuesVisitor {
+        type Value = Option<BTreeMap<i64, String>>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("整數到名稱的映射或 null")
+        }
+
+        fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut access: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut map = BTreeMap::new();
+            while let Some((key, value)) = access.next_entry::<i64, String>()? {
+                if map.insert(key, value).is_some() {
+                    return Err(serde::de::Error::custom(format!(
+                        "values 有重複的鍵 `{key}`"
+                    )));
+                }
+            }
+            Ok(Some(map))
+        }
+    }
+
+    deserializer.deserialize_any(ValuesVisitor)
 }
 
 /// bool 操作接腳的寫入模式（規格 §5），由執行端照做。
@@ -328,6 +373,48 @@ fn check_structure(t: &UnitType) -> Vec<Diagnostic> {
                 "`action` 只能用於型別為 bool 的 `man_` 接腳",
             ));
         }
+        if let Some(values) = &pin.values {
+            if matches!(prefix, Prefix::At | Prefix::Man) {
+                let valid_int_scalar = pin
+                    .ty
+                    .as_deref()
+                    .and_then(|text| DataType::parse(text).ok())
+                    .is_some_and(|dt| !dt.array && dt.int_bounds().is_some());
+                let parsed_type_bad = pin
+                    .ty
+                    .as_deref()
+                    .is_some_and(|text| DataType::parse(text).is_err());
+                if !valid_int_scalar && !parsed_type_bad {
+                    out.push(Diagnostic::error(
+                        "SC3",
+                        &loc,
+                        "`values` 只能用於明寫整數標量型別（int16、uint16、int32、uint32、int64、uint64）的 `at_` 或 `man_` 接腳",
+                    ));
+                }
+            } else {
+                out.push(Diagnostic::error(
+                    "SC3",
+                    &loc,
+                    "`values` 只能用於 `at_` 或 `man_` 接腳",
+                ));
+            }
+            if values.is_empty() {
+                out.push(Diagnostic::error(
+                    "SC3",
+                    &loc,
+                    "`values` 不可為空表，至少須有 1 筆對照",
+                ));
+            }
+            for (k, v) in values {
+                if v.trim().is_empty() {
+                    out.push(Diagnostic::error(
+                        "SC3",
+                        &loc,
+                        format!("`values` 中鍵 `{k}` 的名稱不得為空或純空白"),
+                    ));
+                }
+            }
+        }
         if prefix == Prefix::Par {
             for (field, present) in [
                 ("min", pin.min.is_some()),
@@ -545,5 +632,90 @@ parts: {}
         assert!(text.contains("前綴"), "{text}");
         let d = parse_unit_type("cyl.yaml", "id: t\nbogus: 1\n").unwrap_err();
         assert!(d[0].location.as_deref().unwrap().contains("cyl.yaml"));
+    }
+
+    #[test]
+    fn values_valid_for_integer_at_and_man_pins() {
+        for ty in ["int16", "uint16", "int32", "uint32", "int64", "uint64"] {
+            let text = with(&format!(
+                "  at_state: {{ type: {ty}, values: {{ 0: 停止, 2: 自動 }} }}\n  man_mode: {{ type: {ty}, values: {{ 0: 停止, 5: 手動 }} }}\n"
+            ));
+            let parsed = parse_unit_type("t.yaml", &text).unwrap();
+            let at = parsed.ctrl.get("at_state").unwrap();
+            assert_eq!(
+                at.values.as_ref().unwrap().get(&0).map(String::as_str),
+                Some("停止")
+            );
+            assert_eq!(
+                parsed
+                    .ctrl
+                    .get("man_mode")
+                    .unwrap()
+                    .values
+                    .as_ref()
+                    .unwrap()
+                    .get(&5)
+                    .map(String::as_str),
+                Some("手動")
+            );
+        }
+
+        // 負整數鍵與 values: null
+        let neg = with(
+            "  at_err: { type: int16, values: { -1: 錯誤, 0: 正常 } }\n  at_null: { type: bool, values: null }\n",
+        );
+        let parsed = parse_unit_type("t.yaml", &neg).unwrap();
+        assert_eq!(
+            parsed
+                .ctrl
+                .get("at_err")
+                .unwrap()
+                .values
+                .as_ref()
+                .unwrap()
+                .get(&-1)
+                .map(String::as_str),
+            Some("錯誤")
+        );
+        assert_eq!(parsed.ctrl.get("at_null").unwrap().values, None);
+    }
+
+    #[test]
+    fn values_rejects_bad_structure_and_rules() {
+        // SC2：重複鍵、非整數鍵、非映射型別
+        for bad in [
+            with("  at_state: { type: int16, values: { 0: 停止, 0: 運轉 } }\n"),
+            with("  at_state: { type: int16, values: { abc: 停止 } }\n"),
+            with("  at_state: { type: int16, values: { 0.5: 停止 } }\n"),
+            with("  at_state: { type: int16, values: 123 }\n"),
+        ] {
+            assert_eq!(codes(&bad), ["SC2"], "{bad}");
+        }
+
+        // SC3：非 at/man 前綴、省略 type（預設 bool）、非整數型別、空表、空白名稱
+        for bad in [
+            with("  par_mode: { type: int16, min: 0, max: 2, default: 0, values: { 0: A } }\n"),
+            with("  sts_mode: { type: int16, values: { 0: A } }\n"),
+            with("  cmd_mode: { type: int16, values: { 0: A } }\n"),
+            with("  error_e: { message: 錯, values: { 0: A } }\n"),
+            with("  at_state: { values: { 0: 停止 } }\n"),
+            with("  man_mode: { values: { 0: 停止 } }\n"),
+            with("  at_state: { type: bool, values: { 0: 停止 } }\n"),
+            with("  man_speed: { type: float32, values: { 0: 低速 } }\n"),
+            with("  at_arr: { type: 'int16[2]', values: { 0: A } }\n"),
+            with("  at_str: { type: 'string:8', values: { 0: A } }\n"),
+            with("  at_state: { type: int16, values: {} }\n"),
+            with("  at_state: { type: int16, values: { 0: '' } }\n"),
+            with("  at_state: { type: int16, values: { 0: '   ' } }\n"),
+        ] {
+            assert_eq!(codes(&bad), ["SC3"], "{bad}");
+        }
+
+        // action 與 values 互斥
+        let conflict = with("  man_mode: { type: int16, action: pulse, values: { 0: 停止 } }\n");
+        assert_eq!(codes(&conflict), ["SC3"]);
+        let conflict_bool =
+            with("  man_mode: { type: bool, action: pulse, values: { 0: 停止 } }\n");
+        assert_eq!(codes(&conflict_bool), ["SC3"]);
     }
 }

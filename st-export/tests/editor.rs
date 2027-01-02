@@ -8,7 +8,9 @@ use st_export::openplc_editor::export;
 
 /// 與 `export.rs` 同一台機台，但字串 Tag 不綁 ST 接腳（綁定的字串無法放進 `%MW`）。
 fn machine() -> String {
-    include_str!("data/machine.yaml").replace("      msg_note: plc1.D_Note\n", "")
+    include_str!("data/machine.yaml")
+        .replace('\r', "")
+        .replace("      msg_note: plc1.D_Note\n", "")
 }
 
 fn catalog() -> UnitCatalog {

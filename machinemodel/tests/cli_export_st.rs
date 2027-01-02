@@ -23,7 +23,9 @@ fn machine_dir(name: &str, edit: &dyn Fn(&str, String) -> Option<String>) -> Pat
         ("lamp.yaml", "types/lamp.yaml"),
     ];
     for (from, to) in files {
-        let text = std::fs::read_to_string(Path::new(DATA).join(from)).expect("測試資料");
+        let text = std::fs::read_to_string(Path::new(DATA).join(from))
+            .expect("測試資料")
+            .replace('\r', "");
         if let Some(text) = edit(from, text) {
             std::fs::write(dir.join(to), text).expect("寫入測試資料");
         }
