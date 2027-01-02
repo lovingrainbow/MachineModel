@@ -1,5 +1,5 @@
 //! 單元實例規則：R25（variables 不得有 address）、R26（單元實例 id）、
-//! R28（`type`、`type_version` 與 `bind` 的語法）。
+//! R28（`type`、`type_version`、`bind` 與 `messages` 的語法）。
 //!
 //! 引用是否存在、單親、無環、類型符合性需要類型目錄或整張圖，屬 U 規則（Plan 2）。
 
@@ -83,6 +83,15 @@ pub(super) fn check(m: &MachineModel, plc_ids: &BTreeSet<&str>, out: &mut Vec<Di
                     }
                 }
                 Some(BindRef::Unit(_)) => {}
+            }
+        }
+        for pin in u.messages.0.keys() {
+            if !is_valid_name(pin) {
+                out.push(Diagnostic::error(
+                    "R28",
+                    &loc,
+                    format!("messages 的鍵 `{pin}` 只能使用英數與底線"),
+                ));
             }
         }
     }

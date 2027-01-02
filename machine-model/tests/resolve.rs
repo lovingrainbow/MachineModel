@@ -448,3 +448,93 @@ tags:
     let default_yaml = pins.iter().find(|p| p["pin"] == "error_default").unwrap();
     assert_eq!(default_yaml["priority"], 50);
 }
+
+#[test]
+fn resolved_pin_message_follows_override_priority_and_legacy_fallback() {
+    let root_type = "\
+id: cyl_root
+version: 1
+title: 根單元
+parts:
+  cyl: single_cyl
+";
+    let local_type = "\
+id: single_cyl
+version: 1
+title: 單動氣缸
+ctrl:
+  error_on: { message: ON 端逾時 }
+  error_off: { message: OFF 端逾時 }
+  error_blank_tag: { message: 空白標籤後備 }
+  error_fallback: { message: 類型預設文字 }
+";
+    let (catalog, _) = UnitCatalog::standard()
+        .with_local(&[
+            ("cyl_root.yaml", root_type),
+            ("single_cyl.yaml", local_type),
+        ])
+        .unwrap();
+    let yaml = "\
+schema_version: 2
+machine:
+  id: demo
+  plcs:
+    - { id: plc1, family: inovance_easy }
+units:
+  - id: machine
+    type: cyl_root
+    type_version: 1
+    bind:
+      cyl: cyl_clamp
+  - id: cyl_clamp
+    type: single_cyl
+    type_version: 1
+    bind:
+      error_on: plc1.M_ErrOn
+      error_off: plc1.M_ErrOff
+      error_blank_tag: plc1.M_ErrBlankTag
+      error_fallback: plc1.M_ErrFallback
+    messages:
+      error_on: 夾緊逾時
+tags:
+  - { id: plc1.M_ErrOn, address: M100, type: bool, label: 標籤不可覆寫實例 }
+  - { id: plc1.M_ErrOff, address: M101, type: bool, label: 鬆開逾時 }
+  - { id: plc1.M_ErrBlankTag, address: M102, type: bool, label: '   ' }
+  - { id: plc1.M_ErrFallback, address: M103, type: bool }
+";
+    let checked = machine_model::load_checked(yaml, &catalog).unwrap();
+    let msg_of = |pin: &str| {
+        checked
+            .resolved
+            .alarms()
+            .find(|p| p.pin == pin)
+            .unwrap()
+            .message
+            .as_deref()
+    };
+    // 1. units[].messages > tags[].label > type.ctrl.<pin>.message
+    assert_eq!(msg_of("error_on"), Some("夾緊逾時"));
+    // 2. 未設 units[].messages 時，非空 tags[].label 覆寫類型預設
+    assert_eq!(msg_of("error_off"), Some("鬆開逾時"));
+    // 3. 空白 tags[].label 與皆未設時，退回類型檔預設 message
+    assert_eq!(msg_of("error_blank_tag"), Some("空白標籤後備"));
+    assert_eq!(msg_of("error_fallback"), Some("類型預設文字"));
+
+    let unit = checked
+        .resolved
+        .units
+        .iter()
+        .find(|u| u.id == "cyl_clamp")
+        .unwrap();
+    assert_eq!(
+        unit.messages.get("error_on").map(String::as_str),
+        Some("夾緊逾時")
+    );
+
+    // 舊機台檔（無 messages 欄位）在 ResolvedUnit 序列化時也不多出 messages 欄位
+    let legacy = resolved();
+    let legacy_cyl = legacy.units.iter().find(|u| u.id == "cyl1").unwrap();
+    assert!(legacy_cyl.messages.is_empty());
+    let legacy_yaml = serde_yaml_ng::to_string(legacy_cyl).unwrap();
+    assert!(!legacy_yaml.contains("messages:"), "{legacy_yaml}");
+}

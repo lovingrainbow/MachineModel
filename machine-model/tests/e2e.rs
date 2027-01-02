@@ -99,3 +99,41 @@ fn unreferenced_tags_are_never_write_candidates() {
     assert!(spare.bindings.is_empty());
     assert!(spare.binding().is_none());
 }
+
+#[test]
+fn unit_messages_override_and_u27_end_to_end() {
+    // 舊機台檔（無 units[].messages）可正常載入，且 tags[].label 仍覆寫類型預設 message
+    let legacy_with_tag_label = FIXTURE.replace(
+        "{ id: plc1.M_Cyl1_ErrExt, address: M110, type: bool }",
+        "{ id: plc1.M_Cyl1_ErrExt, address: M110, type: bool, label: 左夾伸出逾時 }",
+    );
+    let legacy_checked = load_checked(&legacy_with_tag_label, &UnitCatalog::standard()).unwrap();
+    let ext_pin = legacy_checked
+        .resolved
+        .alarms()
+        .find(|p| p.unit_id == "cyl1" && p.pin == "error_ext")
+        .unwrap();
+    assert_eq!(ext_pin.message.as_deref(), Some("左夾伸出逾時"));
+
+    // 新增 units[].messages 覆寫同一接腳，優先序高於 tags[].label
+    let with_unit_msg = legacy_with_tag_label.replace(
+        "type: cylinder_double, type_version: 2, bind:",
+        "type: cylinder_double, type_version: 2, messages: { error_ext: 實例覆寫逾時 }, bind:",
+    );
+    let overridden = load_checked(&with_unit_msg, &UnitCatalog::standard()).unwrap();
+    let ext_pin = overridden
+        .resolved
+        .alarms()
+        .find(|p| p.unit_id == "cyl1" && p.pin == "error_ext")
+        .unwrap();
+    assert_eq!(ext_pin.message.as_deref(), Some("實例覆寫逾時"));
+
+    // 非 error_* 接腳、未知接腳與空白覆寫文字在 load_checked 回報 U27
+    for bad_msg in ["man_ext: 伸出", "no_such_pin: 逾時", "error_ext: '   '"] {
+        let bad = FIXTURE.replace(
+            "type: cylinder_double, type_version: 2, bind:",
+            &format!("type: cylinder_double, type_version: 2, messages: {{ {bad_msg} }}, bind:"),
+        );
+        assert_eq!(codes(&bad), ["U27"], "{bad_msg}");
+    }
+}

@@ -92,6 +92,11 @@ fn r28_type_version_type_and_bind_syntax() {
     }
     // 引用了沒有宣告的 PLC
     assert_eq!(unit_codes(&unit("t", "1", "a: plc9.A")), ["R28"]);
+    // messages 鍵必須是合法名稱
+    assert_eq!(
+        unit_codes("  - {id: u1, type: t, type_version: 1, messages: {'bad-key': 逾時}}\n"),
+        ["R28"]
+    );
 }
 
 #[test]

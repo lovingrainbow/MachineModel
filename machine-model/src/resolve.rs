@@ -45,6 +45,8 @@ pub struct ResolvedUnit {
     /// 由 `machine` 起以 `/` 連接，例如 `machine/st1/cyl1`。
     pub path: String,
     pub bind: BTreeMap<String, Option<String>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub messages: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -267,6 +269,7 @@ pub fn resolve(model: &MachineModel, catalog: &UnitCatalog, source_text: &str) -
             parent: parent.get(u.id.as_str()).map(|p| (*p).to_owned()),
             path: path_of(&u.id),
             bind: u.bind.0.clone(),
+            messages: u.messages.0.clone(),
         })
         .collect();
 
@@ -382,6 +385,7 @@ fn resolve_pins(
     catalog: &UnitCatalog,
     path_of: &dyn Fn(&str) -> String,
 ) -> Vec<ResolvedPin> {
+    let tags: BTreeMap<&str, &Tag> = model.tags.iter().map(|t| (t.id.as_str(), t)).collect();
     let mut out = Vec::new();
     for u in &model.units {
         let Some(ty) = catalog.get(&u.ty) else {
@@ -399,6 +403,7 @@ fn resolve_pins(
                 },
                 _ => None,
             };
+            let message = resolve_pin_message(u, name, prefix, pin, tag.as_deref(), &tags);
             out.push(ResolvedPin {
                 unit_id: u.id.clone(),
                 unit_path: path_of(&u.id),
@@ -412,7 +417,7 @@ fn resolve_pins(
                     .unwrap_or_else(|| function.to_owned()),
                 ty: pin.type_text(prefix).unwrap_or_default().to_owned(),
                 tag,
-                message: pin.message.clone(),
+                message,
                 priority: pin.error_priority(prefix),
                 unit: pin.unit.clone(),
                 min: pin.min,
@@ -424,4 +429,31 @@ fn resolve_pins(
         }
     }
     out
+}
+
+/// 依優先序決定 `error_*` 接腳的警報文字（規格 §6.4）：
+/// `units[].messages` > 非空 `tags[].label` > `type.ctrl.<pin>.message`。
+fn resolve_pin_message(
+    unit: &crate::schema::UnitInstance,
+    pin_name: &str,
+    prefix: Prefix,
+    pin: &CtrlPin,
+    tag_id: Option<&str>,
+    tags: &BTreeMap<&str, &Tag>,
+) -> Option<String> {
+    if prefix != Prefix::Error {
+        return pin.message.clone();
+    }
+    unit.messages
+        .get(pin_name)
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            tag_id
+                .and_then(|id| tags.get(id))
+                .and_then(|t| t.label.as_deref())
+                .filter(|s| !s.trim().is_empty())
+        })
+        .or(pin.message.as_deref())
+        .map(str::to_owned)
 }

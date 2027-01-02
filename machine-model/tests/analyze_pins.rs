@@ -251,3 +251,44 @@ fn u11_rejects_different_actions_on_one_tag() {
     assert_eq!(check("pulse"), None);
     assert_eq!(check("jog"), Some(vec!["U11"]));
 }
+
+#[test]
+fn u27_unit_messages_must_target_declared_error_pins_with_non_blank_text() {
+    use common::{BASE_TAGS, L1_OK, catalog, doc, tags};
+
+    let check_msgs = |leaf1_msgs: &str, mid1_msgs: &str| {
+        let leaf_extra = if leaf1_msgs.is_empty() {
+            String::new()
+        } else {
+            format!(", messages: {{{leaf1_msgs}}}")
+        };
+        let mid_extra = if mid1_msgs.is_empty() {
+            String::new()
+        } else {
+            format!(", messages: {{{mid1_msgs}}}")
+        };
+        let units = format!(
+            "units:\n  - {{id: machine, type: root, type_version: 1, bind: {{m: mid1}}}}\n  - {{id: mid1, type: mid, type_version: 1, bind: {{a: leaf1, b: leaf2}}{mid_extra}}}\n  - {{id: leaf1, type: leaf, type_version: 1, bind: {{{L1_OK}}}{leaf_extra}}}\n  - {{id: leaf2, type: leaf, type_version: 1, bind: {{i1: plc1.L2_in, o1: plc1.L2_out, error_e: plc1.L2_err}}}}\n"
+        );
+        let model = machine_model::parse(&doc(&format!("{units}{}", tags(BASE_TAGS)))).unwrap();
+        machine_model::analyze::check_pins(&model, &catalog())
+            .into_iter()
+            .map(|d| d.code)
+            .collect::<Vec<_>>()
+    };
+
+    // 合法覆寫 error_* 接腳
+    assert_eq!(check_msgs("error_e: 自訂逾時", ""), Vec::<&str>::new());
+    // 指向不存在接腳
+    assert_eq!(check_msgs("no_pin: 逾時", ""), ["U27"]);
+    // 指向非 error_* 的 ctrl 接腳（man_go、at_ok）
+    assert_eq!(check_msgs("man_go: 操作", ""), ["U27"]);
+    assert_eq!(check_msgs("at_ok: 狀態", ""), ["U27"]);
+    // 指向 field 接腳
+    assert_eq!(check_msgs("i1: 輸入", ""), ["U27"]);
+    // 指向 part 接腳
+    assert_eq!(check_msgs("", "a: 子單元"), ["U27"]);
+    // 覆寫文字為空或純空白
+    assert_eq!(check_msgs("error_e: ''", ""), ["U27"]);
+    assert_eq!(check_msgs("error_e: '   '", ""), ["U27"]);
+}

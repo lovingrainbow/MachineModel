@@ -1,4 +1,4 @@
-//! 接腳綁定規則：U4、U6、U10、U11、U13、U14。
+//! 接腳綁定規則：U4、U6、U10、U11、U13、U14、U27。
 
 use std::collections::BTreeMap;
 
@@ -55,6 +55,28 @@ pub(super) fn check(m: &MachineModel, catalog: &UnitCatalog, out: &mut Vec<Diagn
                     "U6",
                     &uloc,
                     format!("`{name}` 是 error_ 接腳，必須綁定 Tag（不得省略或寫 null）"),
+                ));
+            }
+        }
+
+        // U27：units[].messages 只能覆寫該類型已宣告的 error_* 接腳，且覆寫文字不得為空或純空白
+        for (pin_name, text) in &u.messages.0 {
+            if !matches!(ty.lookup(pin_name), Some(PinRef::Ctrl(Prefix::Error, _))) {
+                out.push(Diagnostic::error(
+                    "U27",
+                    &uloc,
+                    format!(
+                        "messages 的鍵 `{pin_name}` 必須是類型 `{}` 已宣告的 `error_*` 接腳",
+                        u.ty
+                    ),
+                ));
+                continue;
+            }
+            if text.trim().is_empty() {
+                out.push(Diagnostic::error(
+                    "U27",
+                    &uloc,
+                    format!("messages.{pin_name} 的覆寫警報文字不得為空或純空白"),
                 ));
             }
         }

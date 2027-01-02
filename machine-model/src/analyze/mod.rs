@@ -1,4 +1,4 @@
-//! 實例層規則（U2～U11、U13、U14，規格 §8.3）：需要類型目錄。
+//! 實例層規則（U2～U11、U13、U14、U27，規格 §8.3）：需要類型目錄。
 //! 類型層規則（U1、U12、U15、U17～U19）在 [`crate::catalog`] 建目錄時檢查。
 //!
 //! 先決條件：模型已通過載入安全規則（[`crate::load`]）。本模組對違反先決條件的輸入
@@ -28,7 +28,7 @@ pub fn check_graph(model: &MachineModel, catalog: &UnitCatalog) -> Vec<Diagnosti
     out
 }
 
-/// U4、U6、U10、U11、U13、U14。
+/// U4、U6、U10、U11、U13、U14、U27。
 pub fn check_pins(model: &MachineModel, catalog: &UnitCatalog) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     pins::check(model, catalog, &mut out);

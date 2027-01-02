@@ -35,3 +35,17 @@ fn serialized_form_omits_unset_options_but_keeps_null_binds() {
         .count();
     assert_eq!(nulls, 1, "只有 lim_ret 可以是 null：\n{yaml}");
 }
+
+#[test]
+fn unit_messages_roundtrips_and_omits_when_empty() {
+    let text = include_str!("fixtures/valid_units.yaml");
+    let legacy: MachineModel = machine_model::parse(text).unwrap();
+    let legacy_yaml = serde_yaml_ng::to_string(&legacy).unwrap();
+    assert!(!legacy_yaml.contains("messages:"), "{legacy_yaml}");
+
+    let with_messages = text.replace(
+        "type: cylinder_double, type_version: 2, bind:",
+        "type: cylinder_double, type_version: 2, messages: { error_ext: 夾緊逾時 }, bind:",
+    );
+    roundtrip(&with_messages);
+}

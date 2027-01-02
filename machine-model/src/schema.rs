@@ -81,7 +81,7 @@ pub struct ExportSource {
     pub reader: Option<String>,
 }
 
-/// 單元實例：由 `type`（Unit 類型檔 id）、`type_version` 與 `bind` 組成（規格 §3.1）。
+/// 單元實例：由 `type`（Unit 類型檔 id）、`type_version`、`bind` 與選填 `messages` 組成（規格 §3.1）。
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct UnitInstance {
@@ -93,6 +93,9 @@ pub struct UnitInstance {
     /// 接腳名或 part 名 → 值。值是 Tag id、Unit id，或 `null`（刻意不接）。
     #[serde(default, skip_serializing_if = "StrictMap::is_empty")]
     pub bind: StrictMap<Option<String>>,
+    /// 選填：覆寫類型檔 `error_*` 接腳的預設警報文字（規格 §3.1、§6.4、U27）。
+    #[serde(default, skip_serializing_if = "StrictMap::is_empty")]
+    pub messages: StrictMap<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -309,8 +312,26 @@ mod tests {
         .unwrap();
         assert_eq!(ok.bind.0["b"], None);
         assert_eq!(ok.bind.0["a"].as_deref(), Some("plc1.A"));
+        assert!(ok.messages.is_empty());
         let missing = serde_yaml_ng::from_str::<UnitInstance>("id: cyl1\ntype: cylinder_double\n");
         assert!(missing.is_err());
+    }
+
+    #[test]
+    fn unit_instance_messages_is_optional_and_rejects_duplicates() {
+        let with_msg: UnitInstance = serde_yaml_ng::from_str(
+            "id: cyl1\ntype: cylinder_single_2lim\ntype_version: 1\nmessages:\n  error_on: 夾緊逾時\n",
+        )
+        .unwrap();
+        assert_eq!(
+            with_msg.messages.get("error_on").map(String::as_str),
+            Some("夾緊逾時")
+        );
+
+        let dup = serde_yaml_ng::from_str::<UnitInstance>(
+            "id: cyl1\ntype: cylinder_single_2lim\ntype_version: 1\nmessages:\n  error_on: A\n  error_on: B\n",
+        );
+        assert!(dup.is_err());
     }
 
     #[test]
