@@ -17,7 +17,7 @@ use machine_model::unit_type::WriteAction;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-pub use signoff::{Button, Signoff};
+pub use signoff::{Button, Parameter, Selector, Signoff, SignoffEntry};
 
 const GREEN: &str = "#22c55e";
 const GREY: &str = "#64748b";
@@ -52,6 +52,7 @@ pub fn export(
     let mut review = Review::default();
     let mut warnings = Vec::new();
     let (root_buttons, unit_buttons) = g.buttons(signoff, draft, &mut review, &mut warnings);
+    let parameters = g.parameter_cards(signoff, &mut review, &mut warnings);
 
     let mut overview = root_buttons;
     overview.extend(g.status_cards());
@@ -59,7 +60,7 @@ pub fn export(
         ("overview", "機台總覽", "dashboard", overview),
         ("manual", "手動操作", "manual", unit_buttons),
         ("alarms", "警報", "alarm", g.alarm_cards()),
-        ("parameters", "參數", "settings", g.parameter_cards()),
+        ("parameters", "參數", "settings", parameters),
         ("io_monitor", "I/O 監看", "io", g.io_cards()),
     ];
 
@@ -67,7 +68,7 @@ pub fn export(
         "# 由 machinemodel export-hmi 產生，請勿手改（來源 {}）。未經實機驗證。{}\n",
         model.fingerprint.source_hash,
         if draft {
-            "\n# 草稿：含未簽核的按鈕，不可上線。"
+            "\n# 草稿：含未簽核的項目，不可上線。"
         } else {
             ""
         }
@@ -198,13 +199,34 @@ impl<'a> Generator<'a> {
                 if pin.action == Some(WriteAction::Heartbeat) {
                     continue;
                 }
+                if is_int_scalar(tag) {
+                    if pin.values.as_ref().is_some_and(|v| v.len() >= 2) {
+                        if let Some(s) = signoff.selectors.iter().find(|s| s.pin == name) {
+                            review.selector(s, label, &tag.id);
+                        } else {
+                            review.skip(&name, label, "簽核檔沒有列出");
+                        }
+                    } else {
+                        warnings.push(Diagnostic::warning(
+                            "HMI3",
+                            &name,
+                            "整數操作接腳沒有宣告至少 2 項 `values`，沒有對應的操作卡片，未產生",
+                        ));
+                        review.skip(&name, label, "整數操作接腳沒有至少 2 項 values，未產生");
+                    }
+                    continue;
+                }
                 if scalar(tag) != Some(ScalarType::Bool) {
                     warnings.push(Diagnostic::warning(
                         "HMI3",
                         &name,
                         format!("型別 `{}` 沒有對應的操作卡片，未產生", tag.ty),
                     ));
-                    review.skip(&name, label, "型別不是 bool，HMI 沒有對應卡片");
+                    review.skip(
+                        &name,
+                        label,
+                        "型別不是 bool 或含 values 的整數標量，HMI 沒有對應卡片",
+                    );
                     continue;
                 }
                 let Some(action) = pin.action else {
@@ -293,10 +315,31 @@ impl<'a> Generator<'a> {
         cards
     }
 
-    fn parameter_cards(&mut self) -> Vec<Value> {
+    fn parameter_cards(
+        &mut self,
+        signoff: &Signoff,
+        review: &mut Review,
+        warnings: &mut Vec<Diagnostic>,
+    ) -> Vec<Value> {
         let mut cards = Vec::new();
         for unit in &self.model.units {
             let pins = self.pins(unit, &[Prefix::Par]);
+            for &(pin, tag) in &pins {
+                let name = format!("{}.{}", unit.id, pin.pin);
+                let label = label(pin, tag);
+                if !is_numeric_scalar(tag) {
+                    warnings.push(Diagnostic::warning(
+                        "HMI6",
+                        &name,
+                        format!("型別 `{}` 不是非陣列數值型別，無法產生可寫參數元件", tag.ty),
+                    ));
+                    review.skip(&name, label, "型別不是非陣列數值型別，無法產生可寫參數元件");
+                } else if let Some(p) = signoff.parameters.iter().find(|p| p.pin == name) {
+                    review.parameter(p, label, &tag.id);
+                } else {
+                    review.skip(&name, label, "簽核檔沒有列出（僅唯讀顯示）");
+                }
+            }
             let title = self.title(unit);
             cards.extend(split(
                 &unit.id,
@@ -373,11 +416,35 @@ impl<'a> Generator<'a> {
     }
 }
 
-fn scalar(tag: &ResolvedTag) -> Option<ScalarType> {
+pub(crate) fn scalar(tag: &ResolvedTag) -> Option<ScalarType> {
     DataType::parse(&tag.ty)
         .ok()
         .filter(|t| !t.array)
         .map(|t| t.scalar)
+}
+
+pub(crate) fn is_int_scalar(tag: &ResolvedTag) -> bool {
+    DataType::parse(&tag.ty)
+        .ok()
+        .filter(|t| !t.array)
+        .and_then(|t| t.int_bounds())
+        .is_some()
+}
+
+pub(crate) fn is_numeric_scalar(tag: &ResolvedTag) -> bool {
+    matches!(
+        scalar(tag),
+        Some(
+            ScalarType::Int16
+                | ScalarType::Uint16
+                | ScalarType::Int32
+                | ScalarType::Uint32
+                | ScalarType::Int64
+                | ScalarType::Uint64
+                | ScalarType::Float32
+                | ScalarType::Float64
+        )
+    )
 }
 
 fn label<'a>(pin: &'a ResolvedPin, tag: &'a ResolvedTag) -> &'a str {
@@ -462,26 +529,52 @@ fn rows_to_cards(
 #[derive(Default)]
 struct Review {
     buttons: String,
+    selectors: String,
+    parameters: String,
     skipped: String,
 }
 
 impl Review {
-    fn button(&mut self, b: &Button, action: WriteAction, label: &str, tag: &str) {
-        let (mark, action) = (
-            if b.confirmed { 'x' } else { ' ' },
-            match action {
-                WriteAction::Pulse => "點動",
-                WriteAction::Jog => "JOG（按住）",
-                WriteAction::Latch => "SET／RESET",
-                WriteAction::Heartbeat => "心跳",
-            },
-        );
-        let confirm = if b.confirm { "要" } else { "不要" };
+    fn entry(
+        target: &mut String,
+        e: &SignoffEntry,
+        kind: &str,
+        extra: &str,
+        label: &str,
+        tag: &str,
+    ) {
+        let mark = if e.confirmed { 'x' } else { ' ' };
+        let confirm = if e.confirm { "要" } else { "不要" };
         let _ = writeln!(
-            self.buttons,
-            "- [{mark}] `{}` {label}（`{tag}`）：{action}、權限 {}、二次確認 {confirm}、啟用條件 未設定",
-            b.pin, b.permission
+            target,
+            "- [{mark}] `{}` {label}（`{tag}`）：{kind}、權限 {}、二次確認 {confirm}{extra}",
+            e.pin, e.permission
         );
+    }
+
+    fn button(&mut self, b: &Button, action: WriteAction, label: &str, tag: &str) {
+        let action = match action {
+            WriteAction::Pulse => "點動",
+            WriteAction::Jog => "JOG（按住）",
+            WriteAction::Latch => "SET／RESET",
+            WriteAction::Heartbeat => "心跳",
+        };
+        Self::entry(
+            &mut self.buttons,
+            b,
+            action,
+            "、啟用條件 未設定",
+            label,
+            tag,
+        );
+    }
+
+    fn selector(&mut self, s: &Selector, label: &str, tag: &str) {
+        Self::entry(&mut self.selectors, s, "下拉選單", "", label, tag);
+    }
+
+    fn parameter(&mut self, p: &Parameter, label: &str, tag: &str) {
+        Self::entry(&mut self.parameters, p, "參數", "", label, tag);
     }
 
     fn skip(&mut self, pin: &str, label: &str, why: &str) {
@@ -497,15 +590,17 @@ impl Review {
             }
         };
         let state = if draft {
-            "**草稿：含未簽核的按鈕，不可上線。**"
+            "**草稿：含未簽核的項目，不可上線。**"
         } else {
-            "未勾選的按鈕沒有產生。"
+            "未勾選的項目沒有產生可寫元件。"
         };
         format!(
             "# {machine} HMI 安全欄位審閱\n\n{state}\n要修改請改 `hmi/signoff.yaml` 後重新產生，不要改本檔。\n\n\
-             ## 按鈕\n\n{}\n## 沒有產生的操作接腳\n\n{}\n## 上線前必須解決\n\n\
+             ## 按鈕\n\n{}\n## 下拉選單\n\n{}\n## 參數\n\n{}\n## 沒有產生的操作／參數接腳\n\n{}\n## 上線前必須解決\n\n\
              - 按鈕的 `action` 要由 DataService 的 `/api/v1/operate` 執行；不支援 `action` 的 HMI 只會寫入 `true` 而不放開，不可接到實機或 Runtime。\n",
             none(&self.buttons),
+            none(&self.selectors),
+            none(&self.parameters),
             none(&self.skipped)
         )
     }

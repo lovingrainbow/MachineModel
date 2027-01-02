@@ -243,3 +243,215 @@ buttons:
     let manual = file(&out, "config/views/manual.yaml").expect("手動");
     assert_eq!(manual.matches("action: jog").count(), 2, "{manual}");
 }
+
+fn selector_and_param_model() -> (ResolvedModel, UnitCatalog) {
+    let type_yaml = "\
+id: ext_machine
+version: 1
+title: 擴充簽核測試機台
+field: {}
+ctrl:
+  man_start:     { type: bool, label: 啟動, action: pulse }
+  man_heartbeat: { type: bool, label: 心跳, action: heartbeat }
+  man_mode:
+    type: int16
+    label: 運轉模式
+    values:
+      0: 停止
+      2: 自動
+      5: 手動
+  man_mode_alt:
+    type: int16
+    label: 備用模式
+    values:
+      0: 一般
+      1: 試車
+  man_step:
+    type: int16
+    label: 單項模式
+    values:
+      0: 停止
+  man_raw:       { type: int16, label: 無選項整數操作 }
+  par_speed:     { type: int16, label: 速度, unit: '%', min: 0, max: 100, default: 50 }
+  par_ratio:     { type: float32, label: 倍率, min: 0.1, max: 2.0, default: 1.0 }
+  par_arr:       { type: 'int16[4]', label: 陣列參數, min: 0, max: 10, default: 1 }
+  at_running:    { type: bool, label: 運轉中 }
+  error_estop:   { message: 緊急停止 }
+parts: {}
+";
+    let machine_yaml = "\
+schema_version: 2
+machine:
+  id: ext_demo
+  plcs:
+    - { id: plc1, family: inovance_easy }
+units:
+  - id: machine
+    type: ext_machine
+    type_version: 1
+    bind:
+      man_start: plc1.M_Start
+      man_heartbeat: plc1.M_Heartbeat
+      man_mode: plc1.D_Mode
+      man_mode_alt: plc1.D_ModeAlt
+      man_step: plc1.D_Step
+      man_raw: plc1.D_Raw
+      par_speed: plc1.D_Speed
+      par_ratio: plc1.D_Ratio
+      par_arr: plc1.D_Arr
+      at_running: plc1.M_Running
+      error_estop: plc1.M_Estop
+tags:
+  - { id: plc1.M_Start, address: M0, type: bool }
+  - { id: plc1.M_Heartbeat, address: M1, type: bool }
+  - { id: plc1.D_Mode, address: D0, type: int16 }
+  - { id: plc1.D_ModeAlt, address: D1, type: int16 }
+  - { id: plc1.D_Step, address: D2, type: int16 }
+  - { id: plc1.D_Raw, address: D3, type: int16 }
+  - { id: plc1.D_Speed, address: D10, type: int16 }
+  - { id: plc1.D_Ratio, address: D12, type: float32 }
+  - { id: plc1.D_Arr, address: D20, type: 'int16[4]' }
+  - { id: plc1.M_Running, address: M2, type: bool }
+  - { id: plc1.M_Estop, address: M3, type: bool, safety_monitor: true }
+";
+    let catalog = UnitCatalog::standard()
+        .with_local(&[("ext_machine", type_yaml)])
+        .expect("類型")
+        .0;
+    let model = machine_model::load_checked(machine_yaml, &catalog)
+        .expect("機台")
+        .resolved;
+    (model, catalog)
+}
+
+#[test]
+fn old_signoff_without_selectors_and_parameters_loads_and_keeps_par_readonly() {
+    for signoff_text in [
+        read("hmi/signoff.yaml"),
+        String::new(),
+        "{}".to_owned(),
+        "buttons:\n  - { pin: machine.man_start, permission: P01, confirm: false, confirmed: true }\nselectors:\nparameters:\n".to_owned(),
+    ] {
+        let s = signoff(&signoff_text);
+        let out = run(&s, false);
+        let params = file(&out, "config/views/parameters.yaml").expect("參數頁");
+        assert!(params.contains("type: metric_group"), "{params}");
+        assert!(!params.contains("numeric_input"), "{params}");
+        assert!(!params.contains("write_tag"), "{params}");
+        assert!(params.contains("plc1.D_CylExtTime"), "{params}");
+        assert!(params.contains("plc1.D_CylRetTime"), "{params}");
+
+        let review = file(&out, "review.md").expect("審閱");
+        assert!(review.contains("cyl1.par_ext_time"), "{review}");
+        assert!(review.contains("cyl1.par_ret_time"), "{review}");
+    }
+}
+
+#[test]
+fn signoff_validates_selectors_and_parameters_with_hmi1_and_hmi2() {
+    let (model, catalog) = selector_and_param_model();
+    let bad_yaml = "\
+buttons:
+  - { pin: machine.man_heartbeat, permission: P01, confirm: false, confirmed: false }
+  - { pin: machine.man_mode, permission: P01, confirm: false, confirmed: false }
+  - { pin: machine.par_speed, permission: P01, confirm: false, confirmed: false }
+selectors:
+  - { pin: machine.man_start, permission: P02, confirm: true, confirmed: false }
+  - { pin: machine.man_step, permission: P02, confirm: false, confirmed: false }
+  - { pin: machine.man_raw, permission: P02, confirm: false, confirmed: false }
+  - { pin: machine.man_mode, permission: P1, confirm: false, confirmed: false }
+  - { pin: machine.man_mode, permission: P02, confirm: false, confirmed: false }
+parameters:
+  - { pin: machine.man_start, permission: P03, confirm: true, confirmed: false }
+  - { pin: machine.par_arr, permission: P03, confirm: false, confirmed: false }
+  - { pin: machine.par_speed, permission: admin, confirm: false, confirmed: false }
+  - { pin: machine.par_speed, permission: P03, confirm: false, confirmed: false }
+";
+    let errors = export(&model, &catalog, &signoff(bad_yaml), false).expect_err("應失敗");
+    let pairs: Vec<(&str, &str)> = errors
+        .iter()
+        .map(|d| (d.code, d.location.as_deref().unwrap_or("")))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            ("HMI1", "machine.man_heartbeat"),
+            ("HMI1", "machine.man_mode"),
+            ("HMI1", "machine.par_speed"),
+            ("HMI1", "machine.man_start"),
+            ("HMI1", "machine.man_step"),
+            ("HMI1", "machine.man_raw"),
+            ("HMI1", "machine.man_mode"),
+            ("HMI2", "machine.man_mode"),
+            ("HMI1", "machine.man_mode"),
+            ("HMI1", "machine.man_start"),
+            ("HMI1", "machine.man_start"),
+            ("HMI1", "machine.par_arr"),
+            ("HMI1", "machine.par_speed"),
+            ("HMI2", "machine.par_speed"),
+            ("HMI1", "machine.par_speed"),
+        ]
+    );
+}
+
+#[test]
+fn unconfirmed_and_unlisted_parameters_and_integer_man_are_readonly_and_reviewed() {
+    let (model, catalog) = selector_and_param_model();
+    let signoff_yaml = "\
+buttons:
+  - { pin: machine.man_start, permission: P01, confirm: false, confirmed: true, confirm_message: null }
+selectors:
+  - { pin: machine.man_mode, permission: P02, confirm: true, confirmed: false, confirm_message: 確認切換運轉模式？ }
+parameters:
+  - { pin: machine.par_speed, permission: P03, confirm: true, confirmed: false }
+";
+    let s = signoff(signoff_yaml);
+    assert_eq!(
+        s.selectors[0].confirm_message.as_deref(),
+        Some("確認切換運轉模式？")
+    );
+    let out = export(&model, &catalog, &s, false).expect("匯出");
+
+    let overview = file(&out, "config/views/overview.yaml").expect("總覽");
+    assert!(!overview.contains("selector"), "{overview}");
+    assert_eq!(overview.matches("write_tag").count(), 1, "{overview}");
+
+    let params = file(&out, "config/views/parameters.yaml").expect("參數頁");
+    assert!(params.contains("type: metric_group"), "{params}");
+    assert!(!params.contains("numeric_input"), "{params}");
+    assert!(!params.contains("write_tag"), "{params}");
+    assert!(params.contains("plc1.D_Speed"), "{params}");
+    assert!(params.contains("plc1.D_Ratio"), "{params}");
+
+    let warnings: Vec<(&str, &str)> = out
+        .warnings
+        .iter()
+        .map(|w| (w.code, w.location.as_deref().unwrap_or("")))
+        .collect();
+    assert!(
+        warnings.contains(&("HMI3", "machine.man_step")),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings.contains(&("HMI3", "machine.man_raw")),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings.contains(&("HMI6", "machine.par_arr")),
+        "{warnings:?}"
+    );
+    assert!(
+        !warnings
+            .iter()
+            .any(|(_, loc)| *loc == "machine.man_mode" || *loc == "machine.man_mode_alt"),
+        "含 >=2 項 values 的整數 man_* 不應報 HMI3：{warnings:?}"
+    );
+
+    let review = file(&out, "review.md").expect("審閱");
+    assert!(review.contains("- [ ] `machine.man_mode`"), "{review}");
+    assert!(review.contains("- [ ] `machine.par_speed`"), "{review}");
+    assert!(review.contains("- `machine.man_mode_alt`"), "{review}");
+    assert!(review.contains("- `machine.par_ratio`"), "{review}");
+    assert!(review.contains("- `machine.man_step`"), "{review}");
+    assert!(review.contains("- `machine.par_arr`"), "{review}");
+}
