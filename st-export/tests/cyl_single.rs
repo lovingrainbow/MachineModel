@@ -1,4 +1,4 @@
-//! 四種單動氣缸夾具類型（`st-export/tests/fixtures/cyl_single/`）的型別、旁檔與 ST 匯出測試。
+//! 四種單動氣缸標準類型與夾具機台（`st-export/tests/fixtures/cyl_single/`）的型別、旁檔與 ST 匯出測試。
 
 use std::path::{Path, PathBuf};
 
@@ -15,6 +15,7 @@ const IDS: [&str; 6] = [
     "fx_single_station",
     "fx_single_machine",
 ];
+const LOCAL_IDS: [&str; 2] = ["fx_single_station", "fx_single_machine"];
 
 fn types_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cyl_single/types")
@@ -27,21 +28,23 @@ fn read(path: &Path) -> String {
 }
 
 fn catalog() -> UnitCatalog {
-    let yaml: Vec<(&str, String)> = IDS
+    let yaml: Vec<(&str, String)> = LOCAL_IDS
         .iter()
         .map(|id| (*id, read(&types_dir().join(format!("{id}.yaml")))))
         .collect();
-    let st: Vec<(&str, String)> = IDS
+    let st: Vec<(&str, String)> = LOCAL_IDS
         .iter()
         .map(|id| (*id, read(&types_dir().join(format!("{id}.st")))))
         .collect();
     let yaml_refs: Vec<_> = yaml.iter().map(|(n, t)| (*n, t.as_str())).collect();
     let st_refs: Vec<_> = st.iter().map(|(n, t)| (*n, t.as_str())).collect();
-    let (catalog, diags) = UnitCatalog::from_sources(&yaml_refs).expect("單動氣缸類型檔應通過檢查");
+    let (catalog, diags) = UnitCatalog::standard()
+        .with_local(&yaml_refs)
+        .expect("單動氣缸夾具類型檔應通過檢查");
     assert!(diags.is_empty(), "{diags:?}");
     let (catalog, st_diags) = catalog
         .with_st(&st_refs)
-        .expect("單動氣缸旁檔應通過 U21～U24");
+        .expect("單動氣缸夾具旁檔應通過 U21～U24");
     assert!(st_diags.is_empty(), "{st_diags:?}");
     catalog
 }

@@ -1,4 +1,4 @@
-# 行為驗證用夾具機台（不是標準類型，示範四種單動氣缸；實際方向由 Tag label 提供）。
+# 行為驗證用夾具機台（fx_single_* 為夾具類型，四種單動氣缸使用標準類型；實際方向由 Tag label 提供）。
 schema_version: 2
 machine:
   id: fx_cyl_single_station

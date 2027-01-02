@@ -10,6 +10,22 @@ static STANDARD: &[(&str, &str)] = &[
         include_str!("../../standards/unit-types/cylinder_double.yaml"),
     ),
     (
+        "unit-types/cylinder_single_0lim.yaml",
+        include_str!("../../standards/unit-types/cylinder_single_0lim.yaml"),
+    ),
+    (
+        "unit-types/cylinder_single_2lim.yaml",
+        include_str!("../../standards/unit-types/cylinder_single_2lim.yaml"),
+    ),
+    (
+        "unit-types/cylinder_single_lim_off.yaml",
+        include_str!("../../standards/unit-types/cylinder_single_lim_off.yaml"),
+    ),
+    (
+        "unit-types/cylinder_single_lim_on.yaml",
+        include_str!("../../standards/unit-types/cylinder_single_lim_on.yaml"),
+    ),
+    (
         "unit-types/machine_ctrl.yaml",
         include_str!("../../standards/unit-types/machine_ctrl.yaml"),
     ),
@@ -21,7 +37,24 @@ static STANDARD: &[(&str, &str)] = &[
 
 /// 標準類型的 `.st` 旁檔：`(類型 id, 內容)`。旁檔內容須由人確認（AGENTS.md），
 /// 新增時加進這裡，並確認 `standards/unit-types/<id>.st` 與 `standards/unit-types.pins`。
-static STANDARD_ST: &[(&str, &str)] = &[];
+static STANDARD_ST: &[(&str, &str)] = &[
+    (
+        "cylinder_single_0lim",
+        include_str!("../../standards/unit-types/cylinder_single_0lim.st"),
+    ),
+    (
+        "cylinder_single_2lim",
+        include_str!("../../standards/unit-types/cylinder_single_2lim.st"),
+    ),
+    (
+        "cylinder_single_lim_off",
+        include_str!("../../standards/unit-types/cylinder_single_lim_off.st"),
+    ),
+    (
+        "cylinder_single_lim_on",
+        include_str!("../../standards/unit-types/cylinder_single_lim_on.st"),
+    ),
+];
 
 /// 標準類型的旁檔，順序固定（依類型 id）。
 pub fn standard_st_sources() -> &'static [(&'static str, &'static str)] {

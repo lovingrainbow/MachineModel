@@ -2,5 +2,9 @@
 # 改了類型檔內容就必須調高 version，並重新產生本檔：
 #   cargo test -p machine-model --test standard_pins print_pins -- --ignored --nocapture
 cylinder_double 2 21279b1e1abcfb5d
+cylinder_single_0lim 1 6beb9e8b4c2d1a35
+cylinder_single_2lim 1 d0f285708391058d
+cylinder_single_lim_off 1 892cfa4b4c2f95d6
+cylinder_single_lim_on 1 463ab600b24d4f8d
 machine_ctrl 3 43e309e695306f52
 station_load 1 9ac2bd329d3ad06c

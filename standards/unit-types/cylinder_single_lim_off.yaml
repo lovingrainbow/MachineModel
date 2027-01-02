@@ -1,7 +1,6 @@
-# 行為驗證用夾具草稿，不是標準類型。
 id: cylinder_single_lim_off
 version: 1
-title: 單動氣缸（OFF 端極限，ON 端時間，草稿）
+title: 單動氣缸（OFF 端極限，ON 端時間）
 field:
   in:
     lim_off: { type: bool }

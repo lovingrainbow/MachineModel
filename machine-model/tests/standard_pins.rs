@@ -123,6 +123,13 @@ fn standard_catalog_builds_with_no_errors_or_warnings() {
         diags.iter().all(|d| d.severity == Severity::Info),
         "{diags:#?}"
     );
+    let (catalog, st_diags) = catalog
+        .with_st(standard_st_sources())
+        .unwrap_or_else(|d| panic!("標準旁檔有錯誤：{d:#?}"));
+    assert!(
+        st_diags.iter().all(|d| d.severity == Severity::Info),
+        "{st_diags:#?}"
+    );
     assert_eq!(catalog.len(), standard_sources().len());
     assert_eq!(UnitCatalog::standard(), catalog);
 }
@@ -130,13 +137,64 @@ fn standard_catalog_builds_with_no_errors_or_warnings() {
 #[test]
 fn spec_example_types_are_present() {
     let c = UnitCatalog::standard();
-    for id in ["cylinder_double", "station_load", "machine_ctrl"] {
+    for id in [
+        "cylinder_double",
+        "cylinder_single_0lim",
+        "cylinder_single_2lim",
+        "cylinder_single_lim_off",
+        "cylinder_single_lim_on",
+        "station_load",
+        "machine_ctrl",
+    ] {
         assert!(c.get(id).is_some(), "{id}");
+    }
+    for id in [
+        "cylinder_single_0lim",
+        "cylinder_single_2lim",
+        "cylinder_single_lim_off",
+        "cylinder_single_lim_on",
+    ] {
+        assert!(c.st_source(id).is_some(), "{id}.st");
     }
     assert_eq!(
         c.get("machine_ctrl").unwrap().parts.get("stn").unwrap(),
         "station_load"
     );
+}
+
+#[test]
+fn machine_can_use_all_four_single_acting_cylinders_directly_from_standard_catalog() {
+    let std_catalog = UnitCatalog::standard();
+    let cases = [
+        (
+            "cylinder_single_2lim",
+            "bind:\n      lim_on: plc1.X0\n      lim_off: plc1.X1\n      valve: plc1.Y0\n      error_on: plc1.M0\n      error_off: plc1.M1\n",
+            "  - { id: plc1.X0, address: X0, type: bool }\n  - { id: plc1.X1, address: X1, type: bool }\n  - { id: plc1.Y0, address: Y0, type: bool }\n  - { id: plc1.M0, address: M0, type: bool }\n  - { id: plc1.M1, address: M1, type: bool }\n",
+        ),
+        (
+            "cylinder_single_lim_on",
+            "bind:\n      lim_on: plc1.X0\n      valve: plc1.Y0\n      error_on: plc1.M0\n",
+            "  - { id: plc1.X0, address: X0, type: bool }\n  - { id: plc1.Y0, address: Y0, type: bool }\n  - { id: plc1.M0, address: M0, type: bool }\n",
+        ),
+        (
+            "cylinder_single_lim_off",
+            "bind:\n      lim_off: plc1.X0\n      valve: plc1.Y0\n      error_off: plc1.M0\n",
+            "  - { id: plc1.X0, address: X0, type: bool }\n  - { id: plc1.Y0, address: Y0, type: bool }\n  - { id: plc1.M0, address: M0, type: bool }\n",
+        ),
+        (
+            "cylinder_single_0lim",
+            "bind:\n      valve: plc1.Y0\n",
+            "  - { id: plc1.Y0, address: Y0, type: bool }\n",
+        ),
+    ];
+    for (ty, bind, tags) in cases {
+        let yaml = format!(
+            "schema_version: 2\nmachine:\n  id: demo_{ty}\n  plcs:\n    - {{ id: plc1, family: inovance_easy }}\nunits:\n  - id: machine\n    type: {ty}\n    type_version: 1\n    {bind}tags:\n{tags}"
+        );
+        let checked = machine_model::load_checked(&yaml, &std_catalog)
+            .unwrap_or_else(|d| panic!("{ty} 應可直接使用於標準目錄：{d:#?}"));
+        assert!(checked.warnings.is_empty(), "{ty}：{:#?}", checked.warnings);
+    }
 }
 
 #[test]

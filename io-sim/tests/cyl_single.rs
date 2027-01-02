@@ -21,14 +21,7 @@ fn read(path: &str) -> String {
 }
 
 fn catalog() -> UnitCatalog {
-    let ids = [
-        "cylinder_single_2lim",
-        "cylinder_single_lim_on",
-        "cylinder_single_lim_off",
-        "cylinder_single_0lim",
-        "fx_single_machine",
-        "fx_single_station",
-    ];
+    let ids = ["fx_single_machine", "fx_single_station"];
     let yamls: Vec<String> = ids
         .iter()
         .map(|n| read(&format!("types/{n}.yaml")))
