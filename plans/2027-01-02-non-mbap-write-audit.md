@@ -10,7 +10,7 @@
 |---|---|---|---|
 | MBAP 寫入路徑（`is_mbap_write_kind`） | 14 | 已帶值（含第一批 5 個，2027-01-02 修復，mock TCP 通過、未實機） | `ModbusTcp`、`ModbusUdp`、`InovanceEasyTcp`、`InovanceH3uTcp`、`InovanceH5uTcp`、`InovanceAmTcp`、`DeltaDvpTcp`、`DeltaAsTcp`、`DeltaSerialAsciiTcp`、`XinjeTcp`、`XinjeInternalNet`、`XinjeSerialTcp`、`RobotEstunTcp`、`OpenplcTcp` |
 | RTU 寫入路徑（`rtu_write_frame`） | 2 | 已修復（`9752910`，pty 測試通過，未實機） | `ModbusRtuOverTcp`、`InovanceEasySerial` |
-| 其他非 MBAP 寫入（落入 `build_protocol_frame`） | 54 | **缺值欄位** | 見下表分批規劃 |
+| 其他非 MBAP 寫入（落入 `build_protocol_frame`） | 38 | **缺值欄位** | 見第三批（第二批 16 個變體已補 `build_protocol_write_frame`） |
 
 ## 2. 分批修復規劃（依協定風險與現場常用度排序）
 
@@ -18,7 +18,11 @@
 - `ModbusUdp`、`DeltaSerialAsciiTcp`、`XinjeInternalNet`、`XinjeSerialTcp`、`RobotEstunTcp`
 - 已納入 `is_mbap_write_kind`，並補齊回歸測試 `crates/mm-drivers/tests/mbap_write_batch1.rs`（`mbap_write_batch1` 3/3、`modbus_fixes` 6/6、`serial_rtu` 11/11 通過；僅 mock Modbus TCP 驗證，未實機）。
 
-### 第二批：高頻工業 PLC 專有協定（22 個變體，須逐協定核對官方手冊）
+### 第二批：高頻工業 PLC 專有協定（**已完成 16 個變體的封包組裝，2027-01-02**）
+- 已新增 `build_protocol_write_frame(...) -> Option<Vec<u8>>` 並接進 `write_single`，涵蓋：
+  `MelsecMcBinary`、`KeyenceMcBinary`、`PanasonicMcBinary`、`MelsecMcRBinary`、`MelsecMcAscii`、`KeyenceMcAscii`、`SiemensS7_1200/1500/300/400/200Smart/200`、`OmronFinsTcp/Udp`、`KeyenceNanoTcp`、`FatekProgramTcp`、`PanasonicMewtocolTcp`（修正原本誤送 `#RDD` → `#WDD`）、`LSisFastEnet/CnetTcp`、`YokogawaLinkTcp`、`BeckhoffAds`。
+- 單元測試 `crates/mm-drivers/tests/batch2_write_frames.rs` 6/6 通過（僅封包內容驗證，未實機）。
+- 待續：`ModbusAsciiOverTcp`（LRC + ASCII 寫入組包）與實機／mock server 雙向驗證。
 1. **Mitsubishi / Keyence / Panasonic MC Binary**（4）：`MelsecMcBinary`、`MelsecMcRBinary`、`KeyenceMcBinary`、`PanasonicMcBinary`
    - 需補齊 MC 3E Binary 寫入資料段與總長度欄位（`0x01 0x14`）。
 2. **Mitsubishi / Keyence MC ASCII**（2）：`MelsecMcAscii`、`KeyenceMcAscii`
