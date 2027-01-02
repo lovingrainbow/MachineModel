@@ -4,7 +4,7 @@
 
 mod signoff;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use machine_model::catalog::UnitCatalog;
@@ -16,6 +16,7 @@ use machine_model::types::{DataType, ScalarType};
 use machine_model::unit_type::WriteAction;
 use serde::Serialize;
 use serde_json::{Value, json};
+use serde_yaml_ng::Value as YamlValue;
 
 pub use signoff::{Button, Parameter, Selector, Signoff, SignoffEntry};
 
@@ -52,7 +53,7 @@ pub fn export(
     let mut review = Review::default();
     let mut warnings = Vec::new();
     let (root_buttons, unit_buttons) = g.buttons(signoff, draft, &mut review, &mut warnings);
-    let parameters = g.parameter_cards(signoff, &mut review, &mut warnings);
+    let parameters = g.parameter_cards(signoff, draft, &mut review, &mut warnings);
 
     let mut overview = root_buttons;
     overview.extend(g.status_cards());
@@ -131,7 +132,11 @@ struct View<'a> {
     screen_id: &'a str,
     title: &'a str,
     layout: &'a str,
-    cards: Vec<Value>,
+    cards: Vec<YamlValue>,
+}
+
+fn to_yaml_value(value: &impl Serialize) -> YamlValue {
+    serde_yaml_ng::to_value(value).expect("YAML 值轉換")
 }
 
 fn yaml(header: &str, value: &impl Serialize) -> String {
@@ -188,10 +193,11 @@ impl<'a> Generator<'a> {
         draft: bool,
         review: &mut Review,
         warnings: &mut Vec<Diagnostic>,
-    ) -> (Vec<Value>, Vec<Value>) {
+    ) -> (Vec<YamlValue>, Vec<YamlValue>) {
         let (mut root_cards, mut unit_cards) = (Vec::new(), Vec::new());
         for unit in &self.model.units {
             let mut items = Vec::new();
+            let mut selectors = Vec::new();
             for (pin, tag) in self.pins(unit, &[Prefix::Man]) {
                 let name = format!("{}.{}", unit.id, pin.pin);
                 let label = label(pin, tag);
@@ -200,9 +206,12 @@ impl<'a> Generator<'a> {
                     continue;
                 }
                 if is_int_scalar(tag) {
-                    if pin.values.as_ref().is_some_and(|v| v.len() >= 2) {
+                    if let Some(values) = pin.values.as_ref().filter(|v| v.len() >= 2) {
                         if let Some(s) = signoff.selectors.iter().find(|s| s.pin == name) {
                             review.selector(s, label, &tag.id);
+                            if s.confirmed || draft {
+                                selectors.push(selector_card(&unit.id, pin, tag, values, s));
+                            }
                         } else {
                             review.skip(&name, label, "簽核檔沒有列出");
                         }
@@ -262,43 +271,70 @@ impl<'a> Generator<'a> {
                     }));
                 }
             }
-            if items.is_empty() {
-                continue;
-            }
-            let card = json!({
-                "type": "action_card",
-                "id": format!("{}_actions", unit.id),
-                "title": format!("{} 操作", self.title(unit)),
-                "buttons": items,
-                "span": [2, 1],
-            });
-            if unit.parent.is_none() {
-                root_cards.push(card);
+            let target = if unit.parent.is_none() {
+                &mut root_cards
             } else {
-                unit_cards.push(card);
+                &mut unit_cards
+            };
+            if !items.is_empty() {
+                target.push(to_yaml_value(&json!({
+                    "type": "action_card",
+                    "id": format!("{}_actions", unit.id),
+                    "title": format!("{} 操作", self.title(unit)),
+                    "buttons": items,
+                    "span": [2, 1],
+                })));
             }
+            target.extend(selectors);
         }
         (root_cards, unit_cards)
     }
 
-    fn status_cards(&mut self) -> Vec<Value> {
+    fn status_cards(&mut self) -> Vec<YamlValue> {
         let mut cards = Vec::new();
         for unit in &self.model.units {
-            let pins = self.pins(unit, &[Prefix::At, Prefix::Sts, Prefix::Count, Prefix::Pv]);
+            let pins = self.pins(
+                unit,
+                &[
+                    Prefix::At,
+                    Prefix::Sts,
+                    Prefix::Count,
+                    Prefix::Pv,
+                    Prefix::Msg,
+                ],
+            );
+            let mut rest = Vec::with_capacity(pins.len());
+            let mut boards = Vec::new();
+            for (pin, tag) in pins {
+                if pin.prefix == Prefix::At && is_int_scalar(tag) {
+                    if let Some(values) = pin.values.as_ref().filter(|v| !v.is_empty()) {
+                        boards.push(message_board_card(&unit.id, pin, tag, Some(values)));
+                        continue;
+                    }
+                }
+                if pin.prefix == Prefix::Msg {
+                    if matches!(scalar(tag), Some(ScalarType::Text(_))) {
+                        boards.push(message_board_card(&unit.id, pin, tag, None));
+                    }
+                    continue;
+                }
+                rest.push((pin, tag));
+            }
             let title = self.title(unit);
             cards.extend(split(
                 &unit.id,
                 "status",
                 &title,
-                pins,
+                rest,
                 LampKind::Indicator,
                 label,
             ));
+            cards.extend(boards);
         }
         cards
     }
 
-    fn alarm_cards(&mut self) -> Vec<Value> {
+    fn alarm_cards(&mut self) -> Vec<YamlValue> {
         let mut cards = Vec::new();
         for unit in &self.model.units {
             let pins = self.pins(unit, &[Prefix::Error]);
@@ -318,13 +354,16 @@ impl<'a> Generator<'a> {
     fn parameter_cards(
         &mut self,
         signoff: &Signoff,
+        draft: bool,
         review: &mut Review,
         warnings: &mut Vec<Diagnostic>,
-    ) -> Vec<Value> {
+    ) -> Vec<YamlValue> {
         let mut cards = Vec::new();
         for unit in &self.model.units {
             let pins = self.pins(unit, &[Prefix::Par]);
-            for &(pin, tag) in &pins {
+            let mut readonly = Vec::with_capacity(pins.len());
+            let mut inputs = Vec::new();
+            for (pin, tag) in pins {
                 let name = format!("{}.{}", unit.id, pin.pin);
                 let label = label(pin, tag);
                 if !is_numeric_scalar(tag) {
@@ -334,18 +373,26 @@ impl<'a> Generator<'a> {
                         format!("型別 `{}` 不是非陣列數值型別，無法產生可寫參數元件", tag.ty),
                     ));
                     review.skip(&name, label, "型別不是非陣列數值型別，無法產生可寫參數元件");
+                    readonly.push((pin, tag));
                 } else if let Some(p) = signoff.parameters.iter().find(|p| p.pin == name) {
                     review.parameter(p, label, &tag.id);
+                    if p.confirmed || draft {
+                        inputs.push(numeric_input_card(&unit.id, pin, tag, p));
+                    } else {
+                        readonly.push((pin, tag));
+                    }
                 } else {
                     review.skip(&name, label, "簽核檔沒有列出（僅唯讀顯示）");
+                    readonly.push((pin, tag));
                 }
             }
             let title = self.title(unit);
+            cards.extend(inputs);
             cards.extend(split(
                 &unit.id,
                 "parameters",
                 &title,
-                pins,
+                readonly,
                 LampKind::Indicator,
                 label,
             ));
@@ -353,7 +400,7 @@ impl<'a> Generator<'a> {
         cards
     }
 
-    fn io_cards(&mut self) -> Vec<Value> {
+    fn io_cards(&mut self) -> Vec<YamlValue> {
         let model = self.model;
         let mut cards = Vec::new();
         for unit in &model.units {
@@ -453,7 +500,158 @@ pub(crate) fn is_numeric_scalar(tag: &ResolvedTag) -> bool {
 }
 
 fn label<'a>(pin: &'a ResolvedPin, tag: &'a ResolvedTag) -> &'a str {
-    tag.label.as_deref().unwrap_or(&pin.label)
+    tag.label
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(&pin.label)
+}
+
+fn number_format(tag: &ResolvedTag) -> &'static str {
+    if matches!(scalar(tag), Some(ScalarType::Float32 | ScalarType::Float64)) {
+        "%.2f"
+    } else {
+        "%d"
+    }
+}
+
+fn confirm_message(entry: &SignoffEntry, prefix: &str, title: &str) -> Option<String> {
+    if !entry.confirm {
+        return None;
+    }
+    Some(
+        entry
+            .confirm_message
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .map_or_else(|| format!("{prefix}{title}？"), str::to_owned),
+    )
+}
+
+#[derive(Serialize)]
+struct MessageBoardCard<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    id: String,
+    title: &'a str,
+    source_tag: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    values: Option<&'a BTreeMap<i64, String>>,
+    empty_text: &'static str,
+    span: [u32; 2],
+}
+
+fn message_board_card(
+    unit_id: &str,
+    pin: &ResolvedPin,
+    tag: &ResolvedTag,
+    values: Option<&BTreeMap<i64, String>>,
+) -> YamlValue {
+    to_yaml_value(&MessageBoardCard {
+        kind: "message_board",
+        id: format!("{unit_id}_{}", pin.pin),
+        title: label(pin, tag),
+        source_tag: &tag.id,
+        values,
+        empty_text: "目前無訊息",
+        span: [1, 1],
+    })
+}
+
+#[derive(Serialize)]
+struct NumericInputCard<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    id: String,
+    title: &'a str,
+    write_tag: &'a str,
+    unit: &'a str,
+    format: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    min: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max: Option<f64>,
+    permission: &'a str,
+    confirm: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    confirm_message: Option<String>,
+    span: [u32; 2],
+}
+
+fn numeric_input_card(
+    unit_id: &str,
+    pin: &ResolvedPin,
+    tag: &ResolvedTag,
+    entry: &Parameter,
+) -> YamlValue {
+    let title = label(pin, tag);
+    let (min, max) = match (tag.min.or(pin.min), tag.max.or(pin.max)) {
+        (Some(lo), Some(hi)) if lo.is_finite() && hi.is_finite() && lo < hi => (Some(lo), Some(hi)),
+        _ => (None, None),
+    };
+    to_yaml_value(&NumericInputCard {
+        kind: "numeric_input",
+        id: format!("{unit_id}_{}", pin.pin),
+        title,
+        write_tag: &tag.id,
+        unit: pin.unit.as_deref().or(tag.unit.as_deref()).unwrap_or(""),
+        format: number_format(tag),
+        min,
+        max,
+        permission: &entry.permission,
+        confirm: entry.confirm,
+        confirm_message: confirm_message(entry, "確認修改", title),
+        span: [1, 1],
+    })
+}
+
+#[derive(Serialize)]
+struct SelectorOption<'a> {
+    label: &'a str,
+    value: i64,
+}
+
+#[derive(Serialize)]
+struct SelectorCard<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    id: String,
+    title: &'a str,
+    write_tag: &'a str,
+    options: Vec<SelectorOption<'a>>,
+    permission: &'a str,
+    confirm: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    confirm_message: Option<String>,
+    span: [u32; 2],
+}
+
+fn selector_card(
+    unit_id: &str,
+    pin: &ResolvedPin,
+    tag: &ResolvedTag,
+    values: &BTreeMap<i64, String>,
+    entry: &Selector,
+) -> YamlValue {
+    let title = label(pin, tag);
+    let options = values
+        .iter()
+        .map(|(&value, text)| SelectorOption {
+            label: text.as_str(),
+            value,
+        })
+        .collect();
+    to_yaml_value(&SelectorCard {
+        kind: "selector",
+        id: format!("{unit_id}_{}", pin.pin),
+        title,
+        write_tag: &tag.id,
+        options,
+        permission: &entry.permission,
+        confirm: entry.confirm,
+        confirm_message: confirm_message(entry, "確認切換", title),
+        span: [1, 1],
+    })
 }
 
 /// 依覆寫優先序決定警報文字：`units[].messages` > 非空 `tags[].label` > 類型檔預設 `message`。
@@ -497,7 +695,7 @@ fn split<'a>(
     pins: Vec<Bound<'a>>,
     lamp_kind: LampKind,
     name: impl Fn(&'a ResolvedPin, &'a ResolvedTag) -> &'a str,
-) -> Vec<Value> {
+) -> Vec<YamlValue> {
     let rows = pins
         .into_iter()
         .map(|(p, t)| CardRow {
@@ -511,7 +709,7 @@ fn split<'a>(
 }
 
 /// bool 放指示燈卡，其餘純量放數值卡；陣列沒有對應卡片，略過。
-fn rows_to_cards(id: &str, title: &str, rows: Vec<CardRow<'_>>, kind: LampKind) -> Vec<Value> {
+fn rows_to_cards(id: &str, title: &str, rows: Vec<CardRow<'_>>, kind: LampKind) -> Vec<YamlValue> {
     let (on, is_alarm) = match kind {
         LampKind::Indicator => (GREEN, false),
         LampKind::Alarm => (RED, true),
@@ -543,14 +741,14 @@ fn rows_to_cards(id: &str, title: &str, rows: Vec<CardRow<'_>>, kind: LampKind) 
     }
     let mut cards = Vec::new();
     if !lamps.is_empty() {
-        cards.push(json!({
+        cards.push(to_yaml_value(&json!({
             "type": "status_group", "id": format!("{id}_lamps"), "title": title, "items": lamps,
-        }));
+        })));
     }
     if !metrics.is_empty() {
-        cards.push(json!({
+        cards.push(to_yaml_value(&json!({
             "type": "metric_group", "id": format!("{id}_values"), "title": title, "metrics": metrics,
-        }));
+        })));
     }
     cards
 }

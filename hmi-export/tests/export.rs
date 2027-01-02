@@ -51,7 +51,7 @@ fn referenced(value: &Value, out: &mut BTreeSet<String>) {
         Value::Mapping(m) => {
             for (k, v) in m {
                 match (k.as_str(), v.as_str()) {
-                    (Some("tag" | "write_tag"), Some(tag)) => {
+                    (Some("tag" | "write_tag" | "source_tag"), Some(tag)) => {
                         out.insert(tag.to_owned());
                     }
                     _ => referenced(v, out),
@@ -601,4 +601,341 @@ tags:
         );
         assert_eq!(item["label"].as_str(), Some(expected_label), "{tag}");
     }
+}
+
+#[test]
+fn fixture_at_state_exports_as_message_board_with_six_state_names() {
+    let out = run(&signoff(&read("hmi/signoff.yaml")), false);
+    let overview = file(&out, "config/views/overview.yaml").expect("總覽");
+    let view: Value = serde_yaml_ng::from_str(overview).expect("YAML");
+    let cards = view["cards"].as_sequence().expect("cards");
+
+    let board = cards
+        .iter()
+        .find(|c| c["id"].as_str() == Some("machine_at_state"))
+        .expect("應產生 machine_at_state message_board");
+    assert_eq!(board["type"].as_str(), Some("message_board"));
+    assert_eq!(board["source_tag"].as_str(), Some("plc1.D_State"));
+    assert_eq!(board["empty_text"].as_str(), Some("目前無訊息"));
+    assert_eq!(
+        board["span"],
+        serde_yaml_ng::from_str::<Value>("[1, 1]").unwrap()
+    );
+
+    let values = board["values"].as_mapping().expect("values");
+    let expected = [
+        (0, "停止"),
+        (1, "原點復歸"),
+        (2, "自動"),
+        (3, "暫停"),
+        (4, "異常"),
+        (5, "手動"),
+    ];
+    assert_eq!(values.len(), expected.len());
+    for (k, v) in expected {
+        assert_eq!(
+            values.get(Value::Number(k.into())).and_then(Value::as_str),
+            Some(v),
+            "狀態 {k}"
+        );
+    }
+
+    // `at_state` 轉成 message_board 後不應重複出現在 machine_status_values metric_group。
+    assert!(
+        !cards
+            .iter()
+            .any(|c| c["id"].as_str() == Some("machine_status_values")),
+        "{overview}"
+    );
+}
+
+#[test]
+fn message_board_numeric_input_and_selector_export_with_signoff_and_draft() {
+    let root_type = "\
+id: p2_root
+version: 1
+title: 主機台
+ctrl:
+  man_start: { type: bool, label: 啟動, action: pulse }
+  man_mode:
+    type: int16
+    label: 運轉模式
+    values:
+      10: 維修
+      0: 停止
+      -1: 未知
+      2: 自動
+  man_single:
+    type: int16
+    label: 單項操作
+    values:
+      0: 關閉
+  at_state:
+    type: int16
+    label: 機台狀態
+    values:
+      10: 清洗
+      0: 停止
+      2: 自動
+      -1: 未初始化
+  at_running: { type: bool, label: 運轉中 }
+  msg_status: { type: 'string:32', label: 站台訊息 }
+  par_speed: { type: int16, label: 速度, unit: '%', min: 0, max: 100, default: 50 }
+  par_ratio: { type: float32, label: 倍率, min: 0.1, max: 2.0, default: 1.0 }
+  par_bad_range: { type: int16, label: 無效範圍參數, min: 0, max: 100, default: 50 }
+  par_readonly: { type: int16, label: 未簽核參數, unit: ms, min: 10, max: 500, default: 100 }
+  error_estop: { message: 緊急停止, priority: 90 }
+parts:
+  sub: p2_sub
+";
+    let sub_type = "\
+id: p2_sub
+version: 1
+title: 子單元
+ctrl:
+  man_sub_mode:
+    type: int16
+    label: 子單元模式
+    values:
+      1: 模式一
+      2: 模式二
+  par_sub_delay: { type: int16, label: 子延遲, min: 5, max: 50, default: 10 }
+  error_sub: { message: 子單元異常 }
+";
+    let (catalog, _) = UnitCatalog::standard()
+        .with_local(&[("p2_root", root_type), ("p2_sub", sub_type)])
+        .expect("類型");
+
+    let machine_yaml = "\
+schema_version: 2
+machine:
+  id: p2_cards_demo
+  plcs:
+    - { id: plc1, family: inovance_easy }
+units:
+  - id: machine
+    type: p2_root
+    type_version: 1
+    bind:
+      man_start: plc1.M_Start
+      man_mode: plc1.D_Mode
+      man_single: plc1.D_Single
+      at_state: plc1.D_State
+      at_running: plc1.M_Running
+      msg_status: plc1.S_Msg
+      par_speed: plc1.D_Speed
+      par_ratio: plc1.D_Ratio
+      par_bad_range: plc1.D_BadRange
+      par_readonly: plc1.D_Readonly
+      error_estop: plc1.M_Estop
+      sub: sub1
+  - id: sub1
+    type: p2_sub
+    type_version: 1
+    bind:
+      man_sub_mode: plc1.D_SubMode
+      par_sub_delay: plc1.D_SubDelay
+      error_sub: plc1.M_SubErr
+tags:
+  - { id: plc1.M_Start, address: M0, type: bool }
+  - { id: plc1.D_Mode, address: D0, type: int16 }
+  - { id: plc1.D_Single, address: D1, type: int16 }
+  - { id: plc1.D_State, address: D2, type: int16 }
+  - { id: plc1.M_Running, address: M1, type: bool }
+  - { id: plc1.S_Msg, address: D100, type: 'string:32' }
+  - { id: plc1.D_Speed, address: D10, type: int16, label: 主軸速度, min: 10, max: 90 }
+  - { id: plc1.D_Ratio, address: D12, type: float32 }
+  - { id: plc1.D_BadRange, address: D14, type: int16, min: 80 }
+  - { id: plc1.D_Readonly, address: D15, type: int16 }
+  - { id: plc1.M_Estop, address: M2, type: bool, safety_monitor: true }
+  - { id: plc1.D_SubMode, address: D20, type: int16 }
+  - { id: plc1.D_SubDelay, address: D21, type: int16, unit: s }
+  - { id: plc1.M_SubErr, address: M3, type: bool }
+";
+    // note: D_BadRange has tag.min = 80 and pin.max = 100 -> valid; let's test tag.min = 120 > pin.max = 100
+    let machine_yaml = machine_yaml.replace("min: 80", "min: 120");
+    let model = machine_model::load_checked(&machine_yaml, &catalog)
+        .expect("機台")
+        .resolved;
+
+    let signoff_yaml = "\
+buttons:
+  - { pin: machine.man_start, permission: P01, confirm: false, confirmed: true }
+selectors:
+  - { pin: machine.man_mode, permission: P02, confirm: true, confirmed: true, confirm_message: 自訂切換運轉模式？ }
+  - { pin: sub1.man_sub_mode, permission: P04, confirm: true, confirmed: false }
+parameters:
+  - { pin: machine.par_speed, permission: P03, confirm: true, confirmed: true }
+  - { pin: machine.par_ratio, permission: P03, confirm: false, confirmed: true }
+  - { pin: machine.par_bad_range, permission: P03, confirm: false, confirmed: true }
+  - { pin: sub1.par_sub_delay, permission: P05, confirm: true, confirmed: false }
+";
+    let s = signoff(signoff_yaml);
+
+    // 正式模式：只產生 confirmed: true 的 selector 與 numeric_input；未簽核者維持唯讀或省略。
+    let prod = export(&model, &catalog, &s, false).expect("正式匯出");
+    assert_eq!(
+        prod.files,
+        export(&model, &catalog, &s, false).expect("重複匯出").files
+    );
+    assert!(
+        prod.warnings
+            .iter()
+            .any(|w| w.code == "HMI3" && w.location.as_deref() == Some("machine.man_single")),
+        "{:?}",
+        prod.warnings
+    );
+
+    let overview: Value =
+        serde_yaml_ng::from_str(file(&prod, "config/views/overview.yaml").expect("總覽"))
+            .expect("YAML");
+    let overview_cards = overview["cards"].as_sequence().expect("cards");
+
+    // 1. selector（根單元放 overview）
+    let sel = overview_cards
+        .iter()
+        .find(|c| c["id"].as_str() == Some("machine_man_mode"))
+        .expect("應產生 machine_man_mode selector");
+    assert_eq!(sel["type"].as_str(), Some("selector"));
+    assert_eq!(sel["title"].as_str(), Some("運轉模式"));
+    assert_eq!(sel["write_tag"].as_str(), Some("plc1.D_Mode"));
+    assert_eq!(sel["permission"].as_str(), Some("P02"));
+    assert_eq!(sel["confirm"].as_bool(), Some(true));
+    assert_eq!(sel["confirm_message"].as_str(), Some("自訂切換運轉模式？"));
+    let opts: Vec<(i64, &str)> = sel["options"]
+        .as_sequence()
+        .expect("options")
+        .iter()
+        .map(|o| {
+            (
+                o["value"].as_i64().expect("value"),
+                o["label"].as_str().expect("label"),
+            )
+        })
+        .collect();
+    assert_eq!(opts, [(-1, "未知"), (0, "停止"), (2, "自動"), (10, "維修")]);
+
+    // man_single 不應產生 selector
+    assert!(
+        !overview_cards
+            .iter()
+            .any(|c| c["id"].as_str() == Some("machine_man_single"))
+    );
+    // sub1.man_sub_mode 在正式模式 confirmed: false，無其他按鈕時不應產生 manual.yaml
+    assert!(file(&prod, "config/views/manual.yaml").is_none());
+
+    // 2. message_board（at_state 與 msg_status 皆放 overview，鍵依整數升序排列）
+    let state_board = overview_cards
+        .iter()
+        .find(|c| c["id"].as_str() == Some("machine_at_state"))
+        .expect("應產生 machine_at_state message_board");
+    assert_eq!(state_board["type"].as_str(), Some("message_board"));
+    assert_eq!(state_board["source_tag"].as_str(), Some("plc1.D_State"));
+    assert_eq!(state_board["empty_text"].as_str(), Some("目前無訊息"));
+    let state_keys: Vec<i64> = state_board["values"]
+        .as_mapping()
+        .expect("values")
+        .keys()
+        .map(|k| k.as_i64().expect("整數鍵"))
+        .collect();
+    assert_eq!(state_keys, [-1, 0, 2, 10]);
+
+    let msg_board = overview_cards
+        .iter()
+        .find(|c| c["id"].as_str() == Some("machine_msg_status"))
+        .expect("應產生 machine_msg_status message_board");
+    assert_eq!(msg_board["type"].as_str(), Some("message_board"));
+    assert_eq!(msg_board["source_tag"].as_str(), Some("plc1.S_Msg"));
+    assert!(msg_board.get("values").is_none());
+
+    // 3. numeric_input（parameters.yaml）
+    let params_yaml = file(&prod, "config/views/parameters.yaml").expect("參數頁");
+    let params: Value = serde_yaml_ng::from_str(params_yaml).expect("YAML");
+    let param_cards = params["cards"].as_sequence().expect("cards");
+
+    let speed = param_cards
+        .iter()
+        .find(|c| c["id"].as_str() == Some("machine_par_speed"))
+        .expect("應產生 machine_par_speed numeric_input");
+    assert_eq!(speed["type"].as_str(), Some("numeric_input"));
+    assert_eq!(speed["title"].as_str(), Some("主軸速度"));
+    assert_eq!(speed["write_tag"].as_str(), Some("plc1.D_Speed"));
+    assert_eq!(speed["unit"].as_str(), Some("%"));
+    assert_eq!(speed["format"].as_str(), Some("%d"));
+    assert_eq!(speed["min"].as_f64(), Some(10.0));
+    assert_eq!(speed["max"].as_f64(), Some(90.0));
+    assert_eq!(speed["permission"].as_str(), Some("P03"));
+    assert_eq!(speed["confirm"].as_bool(), Some(true));
+    assert_eq!(
+        speed["confirm_message"].as_str(),
+        Some("確認修改主軸速度？")
+    );
+
+    let ratio = param_cards
+        .iter()
+        .find(|c| c["id"].as_str() == Some("machine_par_ratio"))
+        .expect("應產生 machine_par_ratio numeric_input");
+    assert_eq!(ratio["format"].as_str(), Some("%.2f"));
+    assert_eq!(ratio["unit"].as_str(), Some(""));
+    assert_eq!(ratio["confirm"].as_bool(), Some(false));
+    assert!(ratio.get("confirm_message").is_none());
+
+    // tag.min (120) >= pin.max (100) 時省略 min/max
+    let bad_range = param_cards
+        .iter()
+        .find(|c| c["id"].as_str() == Some("machine_par_bad_range"))
+        .expect("應產生 machine_par_bad_range numeric_input");
+    assert!(bad_range.get("min").is_none());
+    assert!(bad_range.get("max").is_none());
+
+    // 未簽核與 confirmed: false 維持唯讀 metric_group
+    assert!(!params_yaml.contains("sub1_par_sub_delay"));
+    assert!(!params_yaml.contains("machine_par_readonly"));
+    let ro_machine = param_cards
+        .iter()
+        .find(|c| c["id"].as_str() == Some("machine_parameters_values"))
+        .expect("未簽核參數應為唯讀 metric_group");
+    assert_eq!(ro_machine["type"].as_str(), Some("metric_group"));
+    assert_eq!(
+        ro_machine["metrics"][0]["tag"].as_str(),
+        Some("plc1.D_Readonly")
+    );
+    let ro_sub = param_cards
+        .iter()
+        .find(|c| c["id"].as_str() == Some("sub1_parameters_values"))
+        .expect("未確認子單元參數在正式模式應為唯讀 metric_group");
+    assert_eq!(ro_sub["type"].as_str(), Some("metric_group"));
+
+    // 草稿模式（--draft）：已列出但 confirmed: false 的 selector 與 numeric_input 也產生。
+    let draft = export(&model, &catalog, &s, true).expect("草稿匯出");
+    let manual: Value =
+        serde_yaml_ng::from_str(file(&draft, "config/views/manual.yaml").expect("手動頁"))
+            .expect("YAML");
+    let sub_sel = manual["cards"]
+        .as_sequence()
+        .expect("cards")
+        .iter()
+        .find(|c| c["id"].as_str() == Some("sub1_man_sub_mode"))
+        .expect("草稿模式子單元應產生 selector");
+    assert_eq!(sub_sel["type"].as_str(), Some("selector"));
+    assert_eq!(
+        sub_sel["confirm_message"].as_str(),
+        Some("確認切換子單元模式？")
+    );
+
+    let draft_params: Value =
+        serde_yaml_ng::from_str(file(&draft, "config/views/parameters.yaml").expect("參數頁"))
+            .expect("YAML");
+    let sub_par = draft_params["cards"]
+        .as_sequence()
+        .expect("cards")
+        .iter()
+        .find(|c| c["id"].as_str() == Some("sub1_par_sub_delay"))
+        .expect("草稿模式應產生 sub1_par_sub_delay numeric_input");
+    assert_eq!(sub_par["type"].as_str(), Some("numeric_input"));
+    assert_eq!(sub_par["unit"].as_str(), Some("s"));
+    assert_eq!(
+        sub_par["confirm_message"].as_str(),
+        Some("確認修改子延遲？")
+    );
 }

@@ -15,7 +15,15 @@ ctrl:
   man_manual: { label: 手動模式, action: latch }
   man_heartbeat: { label: 通訊心跳, action: heartbeat }
   at_comm_ok: {}
-  at_state: { type: int16 }
+  at_state:
+    type: int16
+    values:
+      0: 停止
+      1: 原點復歸
+      2: 自動
+      3: 暫停
+      4: 異常
+      5: 手動
   at_running: {}
   at_stopping: {}
   error_estop: { message: 緊急停止, priority: 90 }
