@@ -76,7 +76,7 @@ fn split_line_columns(line: &str) -> Vec<String> {
     };
 
     let mut cols = raw_cols;
-    while cols.last().map(|c| c.is_empty()).unwrap_or(false) {
+    while cols.last().is_some_and(std::string::String::is_empty) {
         cols.pop();
     }
     cols
@@ -171,7 +171,7 @@ fn parse_row(cols: &[String], default_plc: &str, row_num: usize) -> Result<TagCo
         .collect();
 
     if non_empty_cols.is_empty() {
-        return Err(format!("第 {} 行為空白", row_num));
+        return Err(format!("第 {row_num} 行為空白"));
     }
 
     // 1. 尋找位址 (address) 候選欄位
@@ -264,11 +264,10 @@ fn parse_row(cols: &[String], default_plc: &str, row_num: usize) -> Result<TagCo
                         && !meta_indices.contains(idx)
                         && Some(*idx) != type_found.as_ref().map(|(i, _)| *i)
                 })
-                .map(|(_, s)| (*s).clone())
-                .unwrap_or_default();
+                .map_or_default(|(_, s)| (*s).clone());
 
             if fallback_addr.is_empty() {
-                return Err(format!("第 {} 行未提供有效 PLC 位址", row_num));
+                return Err(format!("第 {row_num} 行未提供有效 PLC 位址"));
             }
             (
                 (*name).clone(),
@@ -289,14 +288,14 @@ fn parse_row(cols: &[String], default_plc: &str, row_num: usize) -> Result<TagCo
                 let lbl = label_candidate.map(|(_, l)| (*l).clone());
                 (id_s.clone(), addr_s.clone(), ty, lbl)
             } else {
-                return Err(format!("第 {} 行格式無法識別", row_num));
+                return Err(format!("第 {row_num} 行格式無法識別"));
             }
         }
     };
 
     let address = raw_addr.trim().to_uppercase();
     if address.is_empty() {
-        return Err(format!("第 {} 行未提供 PLC 位址", row_num));
+        return Err(format!("第 {row_num} 行未提供 PLC 位址"));
     }
 
     let ty = parsed_type.unwrap_or_else(|| infer_type_from_address(&address));
@@ -305,7 +304,7 @@ fn parse_row(cols: &[String], default_plc: &str, row_num: usize) -> Result<TagCo
     let id = if sanitized_id_name.contains('.') {
         sanitized_id_name
     } else {
-        format!("{}.{}", default_plc, sanitized_id_name)
+        format!("{default_plc}.{sanitized_id_name}")
     };
 
     let label = raw_label
@@ -399,14 +398,13 @@ fn parse_plc_type(s: &str) -> Option<String> {
     match lower.as_str() {
         "bool" | "boolean" | "bit" => Some("bool".to_string()),
         "int" | "int16" | "short" | "integer" | "signed" => Some("int16".to_string()),
-        "uint" | "uint16" | "word" | "ushort" | "unsigned" => Some("uint16".to_string()),
+        "uint" | "uint16" | "word" | "ushort" | "unsigned" | "byte" => Some("uint16".to_string()),
         "dint" | "int32" | "long" | "dinteger" => Some("int32".to_string()),
         "udint" | "uint32" | "dword" | "ulong" => Some("uint32".to_string()),
         "lint" | "int64" => Some("int64".to_string()),
         "ulint" | "uint64" | "lword" => Some("uint64".to_string()),
         "real" | "float" | "float32" | "single" => Some("float32".to_string()),
         "lreal" | "double" | "float64" => Some("float64".to_string()),
-        "byte" => Some("uint16".to_string()),
         _ if lower.starts_with("string") => Some("string".to_string()),
         _ => None,
     }
@@ -473,7 +471,7 @@ fn infer_type_from_address(addr: &str) -> String {
 
 fn suggest_id_from_addr(addr: &str) -> String {
     let cleaned = addr.replace('.', "_");
-    format!("IO_{}", cleaned)
+    format!("IO_{cleaned}")
 }
 
 fn sanitize_name(s: &str) -> String {
@@ -493,7 +491,7 @@ fn sanitize_name(s: &str) -> String {
                 }
             })
             .collect();
-        format!("{}.{}", plc_clean, name_clean)
+        format!("{plc_clean}.{name_clean}")
     } else {
         s.chars()
             .map(|c| {
@@ -520,11 +518,11 @@ pub fn parse_yaml_tags(text: &str) -> Result<Vec<TagConfig>, String> {
             .trim()
             .to_string()
     } else {
-        format!("- {}", clean)
+        format!("- {clean}")
     };
 
     let tags: Vec<TagConfig> =
-        serde_yaml_ng::from_str(&to_parse).map_err(|e| format!("YAML 點表解析錯誤：{}", e))?;
+        serde_yaml_ng::from_str(&to_parse).map_err(|e| format!("YAML 點表解析錯誤：{e}"))?;
 
     if tags.is_empty() {
         return Err("未解析到任何 Tag".to_string());
@@ -540,10 +538,10 @@ pub fn generate_inovance_easy_preset(plc_id: &str) -> Vec<TagConfig> {
     // X 輸入（八進位 0~17）
     for i in [0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17] {
         tags.push(TagConfig {
-            id: format!("{}.X_{:02}", plc_id, i),
-            address: format!("X{:02}", i),
+            id: format!("{plc_id}.X_{i:02}"),
+            address: format!("X{i:02}"),
             ty: "bool".to_string(),
-            label: Some(format!("數位輸入 X{:02}", i)),
+            label: Some(format!("數位輸入 X{i:02}")),
             description: None,
             polarity: None,
             safety_monitor: None,
@@ -559,10 +557,10 @@ pub fn generate_inovance_easy_preset(plc_id: &str) -> Vec<TagConfig> {
     // Y 輸出（八進位 0~17）
     for i in [0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17] {
         tags.push(TagConfig {
-            id: format!("{}.Y_{:02}", plc_id, i),
-            address: format!("Y{:02}", i),
+            id: format!("{plc_id}.Y_{i:02}"),
+            address: format!("Y{i:02}"),
             ty: "bool".to_string(),
-            label: Some(format!("數位輸出 Y{:02}", i)),
+            label: Some(format!("數位輸出 Y{i:02}")),
             description: None,
             polarity: None,
             safety_monitor: None,
@@ -578,10 +576,10 @@ pub fn generate_inovance_easy_preset(plc_id: &str) -> Vec<TagConfig> {
     // M 內部輔助（十進位 100~115）
     for i in 100..=115 {
         tags.push(TagConfig {
-            id: format!("{}.M_{}", plc_id, i),
-            address: format!("M{}", i),
+            id: format!("{plc_id}.M_{i}"),
+            address: format!("M{i}"),
             ty: "bool".to_string(),
-            label: Some(format!("內部線圈 M{}", i)),
+            label: Some(format!("內部線圈 M{i}")),
             description: None,
             polarity: None,
             safety_monitor: None,
@@ -597,10 +595,10 @@ pub fn generate_inovance_easy_preset(plc_id: &str) -> Vec<TagConfig> {
     // D 暫存器（十進位 100~109）
     for i in 100..=109 {
         tags.push(TagConfig {
-            id: format!("{}.D_{}", plc_id, i),
-            address: format!("D{}", i),
+            id: format!("{plc_id}.D_{i}"),
+            address: format!("D{i}"),
             ty: "int16".to_string(),
-            label: Some(format!("資料暫存器 D{}", i)),
+            label: Some(format!("資料暫存器 D{i}")),
             description: None,
             polarity: None,
             safety_monitor: None,
@@ -623,10 +621,10 @@ pub fn generate_mitsubishi_preset(plc_id: &str) -> Vec<TagConfig> {
     // X 輸入（八進位 0~17）
     for i in [0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17] {
         tags.push(TagConfig {
-            id: format!("{}.X_{:02}", plc_id, i),
-            address: format!("X{:02}", i),
+            id: format!("{plc_id}.X_{i:02}"),
+            address: format!("X{i:02}"),
             ty: "bool".to_string(),
-            label: Some(format!("FX 輸入 X{:02}", i)),
+            label: Some(format!("FX 輸入 X{i:02}")),
             description: None,
             polarity: None,
             safety_monitor: None,
@@ -642,10 +640,10 @@ pub fn generate_mitsubishi_preset(plc_id: &str) -> Vec<TagConfig> {
     // Y 輸出（八進位 0~17）
     for i in [0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17] {
         tags.push(TagConfig {
-            id: format!("{}.Y_{:02}", plc_id, i),
-            address: format!("Y{:02}", i),
+            id: format!("{plc_id}.Y_{i:02}"),
+            address: format!("Y{i:02}"),
             ty: "bool".to_string(),
-            label: Some(format!("FX 輸出 Y{:02}", i)),
+            label: Some(format!("FX 輸出 Y{i:02}")),
             description: None,
             polarity: None,
             safety_monitor: None,
@@ -661,10 +659,10 @@ pub fn generate_mitsubishi_preset(plc_id: &str) -> Vec<TagConfig> {
     // M 內部輔助（十進位 0~15）
     for i in 0..=15 {
         tags.push(TagConfig {
-            id: format!("{}.M_{}", plc_id, i),
-            address: format!("M{}", i),
+            id: format!("{plc_id}.M_{i}"),
+            address: format!("M{i}"),
             ty: "bool".to_string(),
-            label: Some(format!("FX 線圈 M{}", i)),
+            label: Some(format!("FX 線圈 M{i}")),
             description: None,
             polarity: None,
             safety_monitor: None,

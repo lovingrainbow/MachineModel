@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use machine_model::Checked;
 use machine_model::catalog::UnitCatalog;
@@ -106,7 +107,7 @@ impl ProjectModel {
         }
     }
 
-    /// 建立示範專案（對應 machine-model valid_units.yaml 規格範例）。
+    /// 建立示範專案（對應 machine-model `valid_units.yaml` 規格範例）。
     pub fn demo() -> Self {
         let catalog = UnitCatalog::standard();
 
@@ -394,31 +395,36 @@ impl ProjectModel {
         let mut out = String::new();
         out.push_str("schema_version: 2\n");
         out.push_str("machine:\n");
-        out.push_str(&format!("  id: {}\n", self.machine_id));
+        let _ = writeln!(out, "  id: {}", self.machine_id);
         if let Some(t) = self.machine_title.as_deref().filter(|s| !s.is_empty()) {
-            out.push_str(&format!("  title: {}\n", t));
+            let _ = writeln!(out, "  title: {t}");
         }
         out.push_str("  plcs:\n");
         for p in &self.plcs {
-            out.push_str(&format!(
-                "    - {{ id: {}, family: {}{}}}\n",
+            let _ = writeln!(
+                out,
+                "    - {{ id: {}, family: {}{}}}",
                 p.id,
                 p.family.as_str(),
                 if p.online { "" } else { ", online: false" }
-            ));
+            );
         }
 
         out.push_str("units:\n");
         for u in &self.units {
-            out.push_str(&format!("  - id: {}\n", u.id));
-            out.push_str(&format!("    type: {}\n", u.ty));
-            out.push_str(&format!("    type_version: {}\n", u.type_version));
+            let _ = writeln!(out, "  - id: {}", u.id);
+            let _ = writeln!(out, "    type: {}", u.ty);
+            let _ = writeln!(out, "    type_version: {}", u.type_version);
             if !u.bind.is_empty() {
                 out.push_str("    bind:\n");
                 for (k, v) in &u.bind {
                     match v {
-                        Some(val) => out.push_str(&format!("      {}: {}\n", k, val)),
-                        None => out.push_str(&format!("      {}: null\n", k)),
+                        Some(val) => {
+                            let _ = writeln!(out, "      {k}: {val}");
+                        }
+                        None => {
+                            let _ = writeln!(out, "      {k}: null");
+                        }
                     }
                 }
             }
@@ -452,22 +458,22 @@ impl ProjectModel {
                     Scan::Normal => "normal",
                     Scan::Slow => "slow",
                 };
-                parts.push(format!("scan: {}", s));
+                parts.push(format!("scan: {s}"));
             }
             if let Some(ref u) = t.unit {
-                parts.push(format!("unit: {}", u));
+                parts.push(format!("unit: {u}"));
             }
             if let Some(m) = t.min {
-                parts.push(format!("min: {}", m));
+                parts.push(format!("min: {m}"));
             }
             if let Some(m) = t.max {
-                parts.push(format!("max: {}", m));
+                parts.push(format!("max: {m}"));
             }
             if let Some(ref def) = t.default {
                 match def {
-                    Scalar::Bool(b) => parts.push(format!("default: {}", b)),
-                    Scalar::Int(i) => parts.push(format!("default: {}", i)),
-                    Scalar::Float(f) => parts.push(format!("default: {}", f)),
+                    Scalar::Bool(b) => parts.push(format!("default: {b}")),
+                    Scalar::Int(i) => parts.push(format!("default: {i}")),
+                    Scalar::Float(f) => parts.push(format!("default: {f}")),
                     Scalar::Text(s) => parts.push(format!("default: {}", escape_yaml_str(s))),
                 }
             }
@@ -475,7 +481,7 @@ impl ProjectModel {
                 parts.push("spare: true".to_string());
             }
 
-            out.push_str(&format!("  - {{ {} }}\n", parts.join(", ")));
+            let _ = writeln!(out, "  - {{ {} }}", parts.join(", "));
         }
 
         if !self.variables.is_empty() {
@@ -487,13 +493,13 @@ impl ProjectModel {
                 }
                 if let Some(ref def) = v.default {
                     match def {
-                        Scalar::Bool(b) => parts.push(format!("default: {}", b)),
-                        Scalar::Int(i) => parts.push(format!("default: {}", i)),
-                        Scalar::Float(f) => parts.push(format!("default: {}", f)),
+                        Scalar::Bool(b) => parts.push(format!("default: {b}")),
+                        Scalar::Int(i) => parts.push(format!("default: {i}")),
+                        Scalar::Float(f) => parts.push(format!("default: {f}")),
                         Scalar::Text(s) => parts.push(format!("default: {}", escape_yaml_str(s))),
                     }
                 }
-                out.push_str(&format!("  - {{ {} }}\n", parts.join(", ")));
+                let _ = writeln!(out, "  - {{ {} }}", parts.join(", "));
             }
         }
 
@@ -595,10 +601,13 @@ impl ProjectModel {
                 .map_err(|e| format!("建立 types 目錄 `{}` 失敗：{}", types_dir.display(), e))?;
 
             for (source_name, yaml) in &self.custom_type_sources {
-                let file_name = if source_name.ends_with(".yaml") {
+                let is_yaml = std::path::Path::new(source_name)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("yaml"));
+                let file_name = if is_yaml {
                     source_name.clone()
                 } else {
-                    format!("{}.yaml", source_name)
+                    format!("{source_name}.yaml")
                 };
                 let file_path = types_dir.join(file_name);
                 std::fs::write(&file_path, yaml)
@@ -621,7 +630,7 @@ impl ProjectModel {
             vec![Diagnostic::error(
                 "IO",
                 machine_yaml_path,
-                format!("讀取檔案失敗：{}", e),
+                format!("讀取檔案失敗：{e}"),
             )]
         })?;
 
@@ -713,14 +722,14 @@ impl ProjectModel {
             .iter()
             .find(|u| u.id == source_id)
             .cloned()
-            .ok_or_else(|| format!("找不到 Unit `{}`", source_id))?;
+            .ok_or_else(|| format!("找不到 Unit `{source_id}`"))?;
 
         // 產生不重複的目標 ID（例如 cyl1 -> cyl1_copy, cyl1_copy2...）
-        let base_id = format!("{}_copy", source_id);
+        let base_id = format!("{source_id}_copy");
         let mut new_id = base_id.clone();
         let mut counter = 2;
         while self.units.iter().any(|u| u.id == new_id) {
-            new_id = format!("{}{}", base_id, counter);
+            new_id = format!("{base_id}{counter}");
             counter += 1;
         }
 
@@ -820,9 +829,7 @@ impl ProjectModel {
 
         let next = if max_num < 0 {
             match prefix {
-                "X" | "Y" => 0,
-                "M" => 100,
-                "D" => 100,
+                "M" | "D" => 100,
                 _ => 0,
             }
         } else {
@@ -830,9 +837,9 @@ impl ProjectModel {
         };
 
         if is_octal {
-            format!("{}{:o}", prefix, next)
+            format!("{prefix}{next:o}")
         } else {
-            format!("{}{}", prefix, next)
+            format!("{prefix}{next}")
         }
     }
 
@@ -842,7 +849,7 @@ impl ProjectModel {
             return Err("PLC ID 格式不符，必須為 plc<N>（如 plc1, plc2）".to_string());
         }
         if self.plcs.iter().any(|p| p.id == id) {
-            return Err(format!("PLC ID `{}` 已存在，不可重複", id));
+            return Err(format!("PLC ID `{id}` 已存在，不可重複"));
         }
         self.plcs.push(PlcConfig {
             id,
@@ -856,7 +863,7 @@ impl ProjectModel {
     pub fn next_available_plc_id(&self) -> String {
         let mut idx = 1;
         loop {
-            let candidate = format!("plc{}", idx);
+            let candidate = format!("plc{idx}");
             if !self.plcs.iter().any(|p| p.id == candidate) {
                 return candidate;
             }
@@ -869,11 +876,10 @@ impl ProjectModel {
         if self.plcs.len() <= 1 {
             return Err("機台至少必須保留一台 PLC".to_string());
         }
-        let prefix = format!("{}.", id);
+        let prefix = format!("{id}.");
         if self.tags.iter().any(|t| t.id.starts_with(&prefix)) {
             return Err(format!(
-                "尚有 Tag 屬於 PLC `{}`，請先更名或刪除相關點位後再移除此 PLC",
-                id
+                "尚有 Tag 屬於 PLC `{id}`，請先更名或刪除相關點位後再移除此 PLC"
             ));
         }
         self.plcs.retain(|p| p.id != id);
@@ -887,20 +893,22 @@ impl ProjectModel {
         yaml_text: &str,
     ) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
         let type_id = machine_model::unit_type::parse_unit_type(source_name, yaml_text)
-            .map(|t| t.id)
-            .unwrap_or_else(|_| source_name.trim_end_matches(".yaml").to_string());
+            .map_or_else(
+                |_| source_name.trim_end_matches(".yaml").to_string(),
+                |t| t.id,
+            );
         self.save_custom_type(&type_id, yaml_text)
     }
 
     /// 判斷指定類型是否為核心內嵌之標準類型
-    pub fn is_standard_type(&self, id: &str) -> bool {
+    pub fn is_standard_type(id: &str) -> bool {
         UnitCatalog::standard().get(id).is_some()
     }
 
     /// 判斷指定類型是否為已被本地自訂定義所覆蓋的標準類型
     pub fn is_local_override(&self, id: &str) -> bool {
-        let alt = format!("{}.yaml", id);
-        self.is_standard_type(id)
+        let alt = format!("{id}.yaml");
+        Self::is_standard_type(id)
             && self
                 .custom_type_sources
                 .iter()
@@ -909,12 +917,12 @@ impl ProjectModel {
 
     /// 重設覆蓋的標準類型回原始內嵌定義
     pub fn revert_standard_override(&mut self, type_id: &str) -> Result<(), String> {
-        let alt = format!("{}.yaml", type_id);
+        let alt = format!("{type_id}.yaml");
         let pos = self
             .custom_type_sources
             .iter()
             .position(|(s, _)| s == type_id || s == &alt)
-            .ok_or_else(|| format!("`{}` 未曾被本地覆蓋", type_id))?;
+            .ok_or_else(|| format!("`{type_id}` 未曾被本地覆蓋"))?;
         self.custom_type_sources.remove(pos);
 
         let sources_refs: Vec<(&str, &str)> = self
@@ -936,7 +944,7 @@ impl ProjectModel {
 
     /// 取得自訂類型的原始 YAML 文字
     pub fn get_custom_type_yaml(&self, id: &str) -> Option<&str> {
-        let alt = format!("{}.yaml", id);
+        let alt = format!("{id}.yaml");
         self.custom_type_sources
             .iter()
             .find(|(s, _)| s == id || s == &alt)
@@ -961,7 +969,7 @@ impl ProjectModel {
         // 先以核心 parse_unit_type 進行嚴格規格檢核
         let _parsed = machine_model::unit_type::parse_unit_type(type_id, yaml_text)?;
 
-        let source_key = format!("{}.yaml", type_id);
+        let source_key = format!("{type_id}.yaml");
         if let Some(pos) = self
             .custom_type_sources
             .iter()
@@ -983,7 +991,7 @@ impl ProjectModel {
         Ok(diags)
     }
 
-    /// 新增或更新自訂 Unit 類型，並即時寫入磁碟 types/ 目錄（若提供 base_dir 或使用預設）。
+    /// 新增或更新自訂 Unit 類型，並即時寫入磁碟 types/ 目錄（若提供 `base_dir` 或使用預設）。
     pub fn save_custom_type_to_disk(
         &mut self,
         type_id: &str,
@@ -1005,16 +1013,16 @@ impl ProjectModel {
             return Err(vec![Diagnostic::error(
                 "IO",
                 types_dir.display().to_string(),
-                format!("無法建立 types 目錄：{}", e),
+                format!("無法建立 types 目錄：{e}"),
             )]);
         }
 
-        let file_path = types_dir.join(format!("{}.yaml", type_id));
+        let file_path = types_dir.join(format!("{type_id}.yaml"));
         if let Err(e) = std::fs::write(&file_path, yaml_text) {
             return Err(vec![Diagnostic::error(
                 "IO",
                 file_path.display().to_string(),
-                format!("無法寫入類型檔案：{}", e),
+                format!("無法寫入類型檔案：{e}"),
             )]);
         }
 
@@ -1025,7 +1033,7 @@ impl ProjectModel {
 
     /// 刪除自訂 Unit 類型
     pub fn delete_custom_type(&mut self, type_id: &str) -> Result<(), String> {
-        if self.is_standard_type(type_id) && !self.is_local_override(type_id) {
+        if Self::is_standard_type(type_id) && !self.is_local_override(type_id) {
             return Err("核心標準類型不可刪除".to_string());
         }
         let in_use = self.units_using_type(type_id);
@@ -1036,12 +1044,12 @@ impl ProjectModel {
             ));
         }
 
-        let source_key = format!("{}.yaml", type_id);
+        let source_key = format!("{type_id}.yaml");
         let pos = self
             .custom_type_sources
             .iter()
             .position(|(s, _)| s == &source_key || s == type_id)
-            .ok_or_else(|| format!("找不到自訂類型 `{}`", type_id))?;
+            .ok_or_else(|| format!("找不到自訂類型 `{type_id}`"))?;
         self.custom_type_sources.remove(pos);
 
         let sources_refs: Vec<(&str, &str)> = self
@@ -1074,7 +1082,7 @@ impl ProjectModel {
         } else {
             dir.join("types")
         };
-        let file_path = types_dir.join(format!("{}.yaml", type_id));
+        let file_path = types_dir.join(format!("{type_id}.yaml"));
         if file_path.exists() {
             let _ = std::fs::remove_file(&file_path);
             Ok(Some(file_path))
@@ -1161,7 +1169,7 @@ pub fn escape_yaml_str(s: &str) -> String {
         });
 
     if needs_escape {
-        serde_json::to_string(s).unwrap_or_else(|_| format!("\"{}\"", s))
+        serde_json::to_string(s).unwrap_or_else(|_| format!("\"{s}\""))
     } else {
         s.to_string()
     }

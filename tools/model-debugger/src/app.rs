@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::time::Instant;
 
 use eframe::egui::{self, Color32, RichText, Stroke};
@@ -49,6 +50,7 @@ pub enum PendingAction {
     ExitApp,
 }
 
+#[allow(clippy::struct_excessive_bools)] // UI 彈窗開關與勾選狀態欄位較多，維持現有公開欄位不改行為
 pub struct ModelDebuggerApp {
     pub project: ProjectModel,
     pub active_tab: ActiveTab,
@@ -324,7 +326,7 @@ impl ModelDebuggerApp {
                     true
                 }
                 Err(e) => {
-                    self.set_toast(format!("儲存失敗：{}", e), Color32::LIGHT_RED);
+                    self.set_toast(format!("儲存失敗：{e}"), Color32::LIGHT_RED);
                     false
                 }
             }
@@ -414,14 +416,14 @@ impl ModelDebuggerApp {
 
                     if let Some(ref path) = self.current_file_path {
                         ui.label(
-                            RichText::new(format!("📄 {}{}", path, dirty_indicator))
+                            RichText::new(format!("📄 {path}{dirty_indicator}"))
                                 .color(status_color)
                                 .monospace()
                                 .small(),
                         );
                     } else {
                         ui.label(
-                            RichText::new(format!("📄 [未存檔新專案]{}", dirty_indicator))
+                            RichText::new(format!("📄 [未存檔新專案]{dirty_indicator}"))
                                 .color(if is_dirty {
                                     Color32::from_rgb(255, 180, 80)
                                 } else {
@@ -688,15 +690,14 @@ impl ModelDebuggerApp {
                 if errors > 0 {
                     ui.label(
                         RichText::new(format!(
-                            "❌ 規格驗證未通過：{} 個錯誤，{} 個警告",
-                            errors, warnings
+                            "❌ 規格驗證未通過：{errors} 個錯誤，{warnings} 個警告"
                         ))
                         .strong()
                         .color(Color32::from_rgb(255, 120, 120)),
                     );
                 } else if warnings > 0 {
                     ui.label(
-                        RichText::new(format!("⚠️ 規格驗證通過，但有 {} 個警告", warnings))
+                        RichText::new(format!("⚠️ 規格驗證通過，但有 {warnings} 個警告"))
                             .strong()
                             .color(Color32::from_rgb(255, 220, 100)),
                     );
@@ -904,12 +905,12 @@ impl ModelDebuggerApp {
                                 self.selected_unit_id = Some(new_id.clone());
                                 self.trigger_validation();
                                 self.set_toast(
-                                    format!("已複製 Unit `{}` 為 `{}`", sel, new_id),
+                                    format!("已複製 Unit `{sel}` 為 `{new_id}`"),
                                     Color32::LIGHT_GREEN,
                                 );
                             }
                             Err(e) => {
-                                self.set_toast(format!("複製失敗：{}", e), Color32::RED);
+                                self.set_toast(format!("複製失敗：{e}"), Color32::RED);
                             }
                         }
                     }
@@ -922,8 +923,8 @@ impl ModelDebuggerApp {
                         )
                         .clicked();
                     if let Some(sel) = self.selected_unit_id.as_ref().filter(|_| rename_clicked) {
-                        self.rename_unit_old = sel.clone();
-                        self.rename_unit_new = sel.clone();
+                        self.rename_unit_old.clone_from(sel);
+                        self.rename_unit_new.clone_from(sel);
                         self.show_rename_unit_modal = true;
                     }
 
@@ -939,7 +940,7 @@ impl ModelDebuggerApp {
                         self.project.delete_unit(&sel);
                         self.selected_unit_id = self.project.units.first().map(|u| u.id.clone());
                         self.trigger_validation();
-                        self.set_toast(format!("已刪除 Unit `{}`", sel), Color32::LIGHT_RED);
+                        self.set_toast(format!("已刪除 Unit `{sel}`"), Color32::LIGHT_RED);
                     }
                 });
 
@@ -984,7 +985,7 @@ impl ModelDebuggerApp {
                                     ui.label(RichText::new("  └").color(Color32::DARK_GRAY));
                                 }
 
-                                let label_text = format!("{} {}", icon, uid);
+                                let label_text = format!("{icon} {uid}");
                                 let btn = ui.selectable_label(is_selected, label_text);
                                 if btn.clicked() {
                                     self.selected_unit_id = Some(uid.clone());
@@ -1003,12 +1004,9 @@ impl ModelDebuggerApp {
                                             };
 
                                         ui.label(
-                                            RichText::new(format!(
-                                                "{}/{}",
-                                                bound_slots, total_slots
-                                            ))
-                                            .color(badge_col)
-                                            .small(),
+                                            RichText::new(format!("{bound_slots}/{total_slots}"))
+                                                .color(badge_col)
+                                                .small(),
                                         );
                                     },
                                 );
@@ -1107,18 +1105,17 @@ impl ModelDebuggerApp {
             return;
         }
 
-        let selected_id = match &self.selected_unit_id {
-            Some(id) => id.clone(),
-            None => {
-                ui.centered_and_justified(|ui| {
-                    ui.label(
-                        RichText::new("請由左側單元清單選擇一個 Unit 進行裝配與接腳綁定檢視。")
-                            .color(Color32::GRAY)
-                            .size(16.0),
-                    );
-                });
-                return;
-            }
+        let selected_id = if let Some(id) = &self.selected_unit_id {
+            id.clone()
+        } else {
+            ui.centered_and_justified(|ui| {
+                ui.label(
+                    RichText::new("請由左側單元清單選擇一個 Unit 進行裝配與接腳綁定檢視。")
+                        .color(Color32::GRAY)
+                        .size(16.0),
+                );
+            });
+            return;
         };
 
         let unit_idx = self.project.units.iter().position(|u| u.id == selected_id);
@@ -1315,7 +1312,7 @@ impl ModelDebuggerApp {
 
                                 let mut extra_info = ty_str.clone();
                                 if let Some(ref m) = ctrl.message {
-                                    extra_info = format!("警報訊息: {}", m);
+                                    extra_info = format!("警報訊息: {m}");
                                 } else if let (Some(min), Some(max)) = (ctrl.min, ctrl.max) {
                                     extra_info = format!(
                                         "{}~{}{}",
@@ -1420,7 +1417,7 @@ impl ModelDebuggerApp {
                                             .selectable_value(
                                                 &mut selected_target,
                                                 cand.clone(),
-                                                format!("{} ({})", cand, target_type),
+                                                format!("{cand} ({target_type})"),
                                             )
                                             .clicked()
                                         {
@@ -1457,8 +1454,7 @@ impl ModelDebuggerApp {
                                         .project
                                         .catalog
                                         .get(&target_type)
-                                        .map(|t| t.version)
-                                        .unwrap_or(1);
+                                        .map_or(1, |t| t.version);
                                     self.project
                                         .add_unit(new_id.clone(), target_type.clone(), ver);
                                     if let Some(u_mut) =
@@ -1468,10 +1464,7 @@ impl ModelDebuggerApp {
                                     }
                                     self.trigger_validation();
                                     self.set_toast(
-                                        format!(
-                                            "已建立 Unit `{}` 並綁定至 `{}`",
-                                            new_id, part_name
-                                        ),
+                                        format!("已建立 Unit `{new_id}` 並綁定至 `{part_name}`"),
                                         Color32::LIGHT_GREEN,
                                     );
                                 }
@@ -1526,7 +1519,7 @@ impl ModelDebuggerApp {
         let mut selected_tag = current_target.clone().unwrap_or_default();
         let mut selection_changed = false;
 
-        egui::ComboBox::from_id_salt(format!("slot_{}_{}", unit_id, slot_name))
+        egui::ComboBox::from_id_salt(format!("slot_{unit_id}_{slot_name}"))
             .width(220.0)
             .selected_text(if selected_tag.is_empty() {
                 "<未綁定>"
@@ -1574,14 +1567,9 @@ impl ModelDebuggerApp {
                 .button(RichText::new("⚡ 快速建立 Tag").color(Color32::LIGHT_BLUE))
                 .clicked()
             {
-                let plc_id = self
-                    .project
-                    .plcs
-                    .first()
-                    .map(|p| p.id.as_str())
-                    .unwrap_or("plc1");
+                let plc_id = self.project.plcs.first().map_or("plc1", |p| p.id.as_str());
                 let next_addr = self.project.next_available_address(rec_prefix);
-                let suggested_id = format!("{}.{}_{}_{}", plc_id, rec_prefix, unit_id, slot_name);
+                let suggested_id = format!("{plc_id}.{rec_prefix}_{unit_id}_{slot_name}");
 
                 self.quick_tag_unit_id = unit_id.to_string();
                 self.quick_tag_slot_name = slot_name.to_string();
@@ -1606,7 +1594,7 @@ impl ModelDebuggerApp {
             if let Some(u) = error_unit {
                 let ty_id = u.ty.clone();
                 if let Some(ut) = self.project.catalog.get(&ty_id).cloned() {
-                    let is_std = self.project.is_standard_type(&ty_id);
+                    let is_std = ProjectModel::is_standard_type(&ty_id);
                     let is_over = self.project.is_local_override(&ty_id);
                     let btn_text = if is_std && !is_over {
                         "✏️ 修改警報說明 (覆蓋標準)"
@@ -1699,8 +1687,8 @@ impl ModelDebuggerApp {
             render_kpi_card(
                 ui,
                 "I/O 類別分布",
-                &format!("X:{} Y:{}", x_count, y_count),
-                &format!("M:{} D:{}", m_count, d_count),
+                &format!("X:{x_count} Y:{y_count}"),
+                &format!("M:{m_count} D:{d_count}"),
                 Color32::from_rgb(220, 160, 255),
             );
         });
@@ -1738,15 +1726,10 @@ impl ModelDebuggerApp {
                     .button(RichText::new("➕ 新增 Tag").color(Color32::LIGHT_GREEN))
                     .clicked()
                 {
-                    let plc_id = self
-                        .project
-                        .plcs
-                        .first()
-                        .map(|p| p.id.as_str())
-                        .unwrap_or("plc1");
+                    let plc_id = self.project.plcs.first().map_or("plc1", |p| p.id.as_str());
                     let next_addr = self.project.next_available_address("M");
                     self.editing_tag = Some(TagConfig {
-                        id: format!("{}.M_{}", plc_id, next_addr),
+                        id: format!("{plc_id}.M_{next_addr}"),
                         address: next_addr,
                         ty: "bool".to_string(),
                         label: Some("新點位".to_string()),
@@ -1811,8 +1794,7 @@ impl ModelDebuggerApp {
                                 let match_label = t
                                     .label
                                     .as_deref()
-                                    .map(|l| l.to_lowercase().contains(&search_term))
-                                    .unwrap_or(false);
+                                    .is_some_and(|l| l.to_lowercase().contains(&search_term));
                                 if !match_id && !match_addr && !match_label {
                                     continue;
                                 }
@@ -1893,7 +1875,7 @@ impl ModelDebuggerApp {
                             } else {
                                 let bound_desc = bindings
                                     .iter()
-                                    .map(|(u, s)| format!("{}.{}", u, s))
+                                    .map(|(u, s)| format!("{u}.{s}"))
                                     .collect::<Vec<_>>()
                                     .join(", ");
                                 ui.label(
@@ -1923,7 +1905,7 @@ impl ModelDebuggerApp {
                 if let Some(tag_id) = tag_to_delete {
                     self.project.delete_tag(&tag_id);
                     self.trigger_validation();
-                    self.set_toast(format!("已刪除 Tag `{}`", tag_id), Color32::LIGHT_RED);
+                    self.set_toast(format!("已刪除 Tag `{tag_id}`"), Color32::LIGHT_RED);
                 }
 
                 if let Some(tag) = tag_to_edit {
@@ -2027,7 +2009,7 @@ impl ModelDebuggerApp {
 
                 let std_count = filtered_types
                     .iter()
-                    .filter(|ut| self.project.is_standard_type(&ut.id))
+                    .filter(|ut| ProjectModel::is_standard_type(&ut.id))
                     .count();
                 let custom_count = filtered_types.len() - std_count;
 
@@ -2050,7 +2032,7 @@ impl ModelDebuggerApp {
                     .show(ui, |ui| {
                         for ut in filtered_types {
                             let is_sel = self.selected_catalog_type == ut.id;
-                            let is_standard = self.project.is_standard_type(&ut.id);
+                            let is_standard = ProjectModel::is_standard_type(&ut.id);
                             let is_override = self.project.is_local_override(&ut.id);
 
                             let (badge_text, badge_color) = if is_override {
@@ -2087,7 +2069,7 @@ impl ModelDebuggerApp {
                                                 .strong(),
                                         );
                                         if btn.clicked() {
-                                            self.selected_catalog_type = ut.id.clone();
+                                            self.selected_catalog_type.clone_from(&ut.id);
                                         }
                                     });
                                     ui.label(
@@ -2118,7 +2100,7 @@ impl ModelDebuggerApp {
                     return;
                 };
 
-                let is_standard = self.project.is_standard_type(&ut.id);
+                let is_standard = ProjectModel::is_standard_type(&ut.id);
                 let is_override = self.project.is_local_override(&ut.id);
 
                 // 標題列與屬性標籤
@@ -2176,7 +2158,7 @@ impl ModelDebuggerApp {
                             .clicked()
                         {
                             match self.project.revert_standard_override(&ut.id) {
-                                Ok(_) => {
+                                Ok(()) => {
                                     self.trigger_validation();
                                     self.set_toast(
                                         format!("已將 `{}` 重設回核心內嵌標準", ut.id),
@@ -2184,7 +2166,7 @@ impl ModelDebuggerApp {
                                     );
                                 }
                                 Err(e) => {
-                                    self.set_toast(format!("重設失敗: {}", e), Color32::LIGHT_RED);
+                                    self.set_toast(format!("重設失敗: {e}"), Color32::LIGHT_RED);
                                 }
                             }
                         }
@@ -2206,7 +2188,7 @@ impl ModelDebuggerApp {
                             )
                             .clicked()
                         {
-                            self.export_type_id = ut.id.clone();
+                            self.export_type_id.clone_from(&ut.id);
                             let default_export_path = if let Some(ref p) = self.current_file_path {
                                 let parent = std::path::Path::new(p)
                                     .parent()
@@ -2220,14 +2202,14 @@ impl ModelDebuggerApp {
                                 format!("types/{}.yaml", ut.id)
                             };
                             self.export_type_path = default_export_path;
-                            self.export_type_yaml = self
-                                .project
-                                .get_custom_type_yaml(&ut.id)
-                                .map(|s| s.to_string())
-                                .unwrap_or_else(|| {
-                                    crate::type_editor::UnitTypeDraft::from_unit_type(&ut)
-                                        .to_yaml_string()
-                                });
+                            self.export_type_yaml =
+                                self.project.get_custom_type_yaml(&ut.id).map_or_else(
+                                    || {
+                                        crate::type_editor::UnitTypeDraft::from_unit_type(&ut)
+                                            .to_yaml_string()
+                                    },
+                                    std::string::ToString::to_string,
+                                );
                             self.show_export_type_modal = true;
                         }
                     } else if is_standard {
@@ -2290,7 +2272,7 @@ impl ModelDebuggerApp {
                             )
                             .clicked()
                         {
-                            self.export_type_id = ut.id.clone();
+                            self.export_type_id.clone_from(&ut.id);
                             let default_export_path = if let Some(ref p) = self.current_file_path {
                                 let parent = std::path::Path::new(p)
                                     .parent()
@@ -2304,14 +2286,14 @@ impl ModelDebuggerApp {
                                 format!("types/{}.yaml", ut.id)
                             };
                             self.export_type_path = default_export_path;
-                            self.export_type_yaml = self
-                                .project
-                                .get_custom_type_yaml(&ut.id)
-                                .map(|s| s.to_string())
-                                .unwrap_or_else(|| {
-                                    crate::type_editor::UnitTypeDraft::from_unit_type(&ut)
-                                        .to_yaml_string()
-                                });
+                            self.export_type_yaml =
+                                self.project.get_custom_type_yaml(&ut.id).map_or_else(
+                                    || {
+                                        crate::type_editor::UnitTypeDraft::from_unit_type(&ut)
+                                            .to_yaml_string()
+                                    },
+                                    std::string::ToString::to_string,
+                                );
                             self.show_export_type_modal = true;
                         }
                     }
@@ -2323,20 +2305,19 @@ impl ModelDebuggerApp {
                         )
                         .clicked()
                     {
-                        self.new_unit_type = ut.id.clone();
+                        self.new_unit_type.clone_from(&ut.id);
                         self.new_unit_id = format!("{}_{}", ut.id, self.project.units.len() + 1);
                         self.show_add_unit_modal = true;
                     }
 
                     if ui.button(RichText::new("📋 複製 YAML").small()).clicked() {
-                        let yaml = self
-                            .project
-                            .get_custom_type_yaml(&ut.id)
-                            .map(|s| s.to_string())
-                            .unwrap_or_else(|| {
+                        let yaml = self.project.get_custom_type_yaml(&ut.id).map_or_else(
+                            || {
                                 crate::type_editor::UnitTypeDraft::from_unit_type(&ut)
                                     .to_yaml_string()
-                            });
+                            },
+                            std::string::ToString::to_string,
+                        );
                         ui.ctx().copy_text(yaml);
                         self.set_toast(
                             format!("已複製 `{}` 的 YAML 定義至剪貼簿", ut.id),
@@ -2396,7 +2377,7 @@ impl ModelDebuggerApp {
                                         });
                                         let mut extra = pin.label.clone().unwrap_or_default();
                                         if let Some(ref u) = pin.unit {
-                                            extra.push_str(&format!(" ({})", u));
+                                            let _ = write!(extra, " ({u})");
                                         }
                                         ui.label(RichText::new(extra).color(Color32::LIGHT_GRAY));
                                         ui.end_row();
@@ -2423,7 +2404,7 @@ impl ModelDebuggerApp {
                                         });
                                         let mut extra = pin.label.clone().unwrap_or_default();
                                         if let Some(ref u) = pin.unit {
-                                            extra.push_str(&format!(" ({})", u));
+                                            let _ = write!(extra, " ({u})");
                                         }
                                         ui.label(RichText::new(extra).color(Color32::LIGHT_GRAY));
                                         ui.end_row();
@@ -2505,7 +2486,7 @@ impl ModelDebuggerApp {
                                         );
 
                                         let label_or_msg = if let Some(ref m) = ctrl.message {
-                                            format!("警報: {}", m)
+                                            format!("警報: {m}")
                                         } else {
                                             ctrl.label.clone().unwrap_or_default()
                                         };
@@ -2513,7 +2494,7 @@ impl ModelDebuggerApp {
 
                                         let mut range_info = String::new();
                                         if let (Some(min), Some(max)) = (ctrl.min, ctrl.max) {
-                                            range_info.push_str(&format!("{}..={}", min, max));
+                                            let _ = write!(range_info, "{min}..={max}");
                                         }
                                         if let Some(ref def) = ctrl.default {
                                             if !range_info.is_empty() {
@@ -2525,10 +2506,10 @@ impl ModelDebuggerApp {
                                                 Scalar::Float(f) => f.to_string(),
                                                 Scalar::Text(s) => s.clone(),
                                             };
-                                            range_info.push_str(&format!("預設: {}", def_str));
+                                            let _ = write!(range_info, "預設: {def_str}");
                                         }
                                         if let Some(ref u) = ctrl.unit {
-                                            range_info.push_str(&format!(" {}", u));
+                                            let _ = write!(range_info, " {u}");
                                         }
                                         ui.label(
                                             RichText::new(range_info).color(Color32::GRAY).small(),
@@ -2546,8 +2527,7 @@ impl ModelDebuggerApp {
                             for (pname, ptype) in &ut.parts.0 {
                                 ui.label(
                                     RichText::new(format!(
-                                        "  • 插槽 `{}` -> 目標單元類型 `{}`",
-                                        pname, ptype
+                                        "  • 插槽 `{pname}` -> 目標單元類型 `{ptype}`"
                                     ))
                                     .color(Color32::LIGHT_GREEN),
                                 );
@@ -2560,14 +2540,14 @@ impl ModelDebuggerApp {
 
                         // 3. YAML 定義預覽
                         ui.collapsing("📝 檢視標準 YAML 定義文字", |ui| {
-                            let mut yaml_text = self
-                                .project
-                                .get_custom_type_yaml(&ut.id)
-                                .map(|s| s.to_string())
-                                .unwrap_or_else(|| {
-                                    crate::type_editor::UnitTypeDraft::from_unit_type(&ut)
-                                        .to_yaml_string()
-                                });
+                            let mut yaml_text =
+                                self.project.get_custom_type_yaml(&ut.id).map_or_else(
+                                    || {
+                                        crate::type_editor::UnitTypeDraft::from_unit_type(&ut)
+                                            .to_yaml_string()
+                                    },
+                                    std::string::ToString::to_string,
+                                );
                             egui::Frame::new()
                                 .fill(Color32::from_rgb(18, 20, 24))
                                 .inner_margin(egui::Margin::same(8))
@@ -2744,7 +2724,7 @@ impl ModelDebuggerApp {
                         } else {
                             if self.new_project_template_is_demo {
                                 let mut p = ProjectModel::demo();
-                                p.machine_id = mid.clone();
+                                p.machine_id.clone_from(&mid);
                                 p.machine_title = if self.new_project_title.trim().is_empty() {
                                     None
                                 } else {
@@ -2769,10 +2749,7 @@ impl ModelDebuggerApp {
                             self.trigger_validation();
                             self.mark_clean();
                             self.show_new_project_modal = false;
-                            self.set_toast(
-                                format!("已成功建立專案 `{}`", mid),
-                                Color32::LIGHT_GREEN,
-                            );
+                            self.set_toast(format!("已成功建立專案 `{mid}`"), Color32::LIGHT_GREEN);
                         }
                     }
                 });
@@ -2830,7 +2807,7 @@ impl ModelDebuggerApp {
 
                 if let Some(ref err) = self.open_file_error {
                     ui.add_space(8.0);
-                    ui.colored_label(Color32::RED, format!("❌ 讀取失敗：{}", err));
+                    ui.colored_label(Color32::RED, format!("❌ 讀取失敗：{err}"));
                 }
 
                 ui.add_space(10.0);
@@ -2868,11 +2845,10 @@ impl ModelDebuggerApp {
                                     let types_count = self.project.custom_type_sources.len();
                                     let info_msg = if types_count > 0 {
                                         format!(
-                                            "已成功載入專案及 {} 個自訂 Unit 類型：{}",
-                                            types_count, path_str
+                                            "已成功載入專案及 {types_count} 個自訂 Unit 類型：{path_str}"
                                         )
                                     } else {
-                                        format!("已成功載入專案：{}", path_str)
+                                        format!("已成功載入專案：{path_str}")
                                     };
                                     self.set_toast(info_msg, Color32::LIGHT_GREEN);
                                 }
@@ -2946,7 +2922,7 @@ impl ModelDebuggerApp {
 
                 if let Some(ref err) = self.save_as_error {
                     ui.add_space(8.0);
-                    ui.colored_label(Color32::RED, format!("❌ 寫入失敗：{}", err));
+                    ui.colored_label(Color32::RED, format!("❌ 寫入失敗：{err}"));
                 }
 
                 ui.add_space(10.0);
@@ -2993,7 +2969,7 @@ impl ModelDebuggerApp {
                                     }
                                 }
                                 Err(e) => {
-                                    self.save_as_error = Some(format!("寫入失敗：{}", e));
+                                    self.save_as_error = Some(format!("寫入失敗：{e}"));
                                 }
                             }
                         }
@@ -3050,11 +3026,10 @@ impl ModelDebuggerApp {
                     .project
                     .catalog
                     .get(&self.new_unit_type)
-                    .map(|t| t.version)
-                    .unwrap_or(1);
+                    .map_or(1, |t| t.version);
 
                 ui.label(
-                    RichText::new(format!("模板版本: v{}", selected_ver))
+                    RichText::new(format!("模板版本: v{selected_ver}"))
                         .color(Color32::GRAY)
                         .small(),
                 );
@@ -3185,8 +3160,7 @@ impl ModelDebuggerApp {
                         let current_plc = self
                             .quick_tag_id
                             .split_once('.')
-                            .map(|(p, _)| p.to_string())
-                            .unwrap_or_else(|| "plc1".to_string());
+                            .map_or_else(|| "plc1".to_string(), |(p, _)| p.to_string());
                         let mut target_plc = None;
                         egui::ComboBox::from_id_salt("quick_tag_plc_select")
                             .selected_text(&current_plc)
@@ -3199,7 +3173,7 @@ impl ModelDebuggerApp {
                             });
                         if let Some(new_p) = target_plc {
                             if let Some((_, rest)) = self.quick_tag_id.split_once('.') {
-                                self.quick_tag_id = format!("{}.{}", new_p, rest);
+                                self.quick_tag_id = format!("{new_p}.{rest}");
                             } else {
                                 self.quick_tag_id = format!("{}.{}", new_p, self.quick_tag_id);
                             }
@@ -3336,8 +3310,7 @@ impl ModelDebuggerApp {
                     .project
                     .plcs
                     .first()
-                    .map(|p| p.id.as_str())
-                    .unwrap_or("plc1");
+                    .map_or("plc1", |p| p.id.as_str());
 
                 match self.import_method {
                     ImportMethod::Delimited => {
@@ -3439,7 +3412,7 @@ impl ModelDebuggerApp {
 
                 if let Some(ref err) = self.import_error {
                     ui.add_space(6.0);
-                    ui.colored_label(Color32::RED, format!("❌ {}", err));
+                    ui.colored_label(Color32::RED, format!("❌ {err}"));
                 }
 
                 if !self.import_preview_tags.is_empty() {
@@ -3512,7 +3485,7 @@ impl ModelDebuggerApp {
                             }
                             self.trigger_validation();
                             self.show_import_modal = false;
-                            self.set_toast(format!("已成功匯入 {} 個點位", added_count), Color32::LIGHT_GREEN);
+                            self.set_toast(format!("已成功匯入 {added_count} 個點位"), Color32::LIGHT_GREEN);
                         }
 
                         if ui
@@ -3526,7 +3499,7 @@ impl ModelDebuggerApp {
                             self.project.tags = std::mem::take(&mut self.import_preview_tags);
                             self.trigger_validation();
                             self.show_import_modal = false;
-                            self.set_toast(format!("已重設並套用 {} 個點位", count), Color32::LIGHT_RED);
+                            self.set_toast(format!("已重設並套用 {count} 個點位"), Color32::LIGHT_RED);
                         }
 
                         if ui.button("取消").clicked() {
@@ -3573,7 +3546,7 @@ impl ModelDebuggerApp {
 
                 if let Some(ref err) = self.custom_type_error {
                     ui.add_space(6.0);
-                    ui.colored_label(Color32::RED, format!("❌ 驗證失敗：{}", err));
+                    ui.colored_label(Color32::RED, format!("❌ 驗證失敗：{err}"));
                 }
 
                 ui.add_space(10.0);
@@ -3598,7 +3571,7 @@ impl ModelDebuggerApp {
                             Err(diags) => {
                                 let msg = diags
                                     .iter()
-                                    .map(|d| d.to_string())
+                                    .map(std::string::ToString::to_string)
                                     .collect::<Vec<_>>()
                                     .join("\n");
                                 self.custom_type_error = Some(msg);
@@ -3643,8 +3616,7 @@ impl ModelDebuggerApp {
                         let current_plc = tag
                             .id
                             .split_once('.')
-                            .map(|(p, _)| p.to_string())
-                            .unwrap_or_else(|| "plc1".to_string());
+                            .map_or_else(|| "plc1".to_string(), |(p, _)| p.to_string());
                         let mut target_plc = None;
                         egui::ComboBox::from_id_salt("edit_tag_plc_select")
                             .selected_text(&current_plc)
@@ -3657,7 +3629,7 @@ impl ModelDebuggerApp {
                             });
                         if let Some(new_p) = target_plc {
                             if let Some((_, rest)) = tag.id.split_once('.') {
-                                tag.id = format!("{}.{}", new_p, rest);
+                                tag.id = format!("{new_p}.{rest}");
                             } else {
                                 tag.id = format!("{}.{}", new_p, tag.id);
                             }
@@ -3933,7 +3905,7 @@ impl ModelDebuggerApp {
                                                             + 1;
                                                     self.type_editor_state.draft.field_in.push(
                                                         crate::type_editor::FieldPinDraft {
-                                                            name: format!("sens_{}", next_idx),
+                                                            name: format!("sens_{next_idx}"),
                                                             ty: "bool".to_string(),
                                                             required: true,
                                                             label: String::new(),
@@ -3988,7 +3960,7 @@ impl ModelDebuggerApp {
                                                                 &mut pin.name,
                                                             )
                                                             .return_key(None)
-                                                            .id_salt(format!("fin_name_{}", idx))
+                                                            .id_salt(format!("fin_name_{idx}"))
                                                             .hint_text("例如: sens1"),
                                                         )
                                                         .changed()
@@ -3997,8 +3969,7 @@ impl ModelDebuggerApp {
                                                     }
 
                                                     egui::ComboBox::from_id_salt(format!(
-                                                        "fin_ty_{}",
-                                                        idx
+                                                        "fin_ty_{idx}"
                                                     ))
                                                     .selected_text(&pin.ty)
                                                     .width(90.0)
@@ -4035,7 +4006,7 @@ impl ModelDebuggerApp {
                                                                 &mut pin.label,
                                                             )
                                                             .return_key(None)
-                                                            .id_salt(format!("fin_lbl_{}", idx))
+                                                            .id_salt(format!("fin_lbl_{idx}"))
                                                             .hint_text("例如: 氣缸伸出到位檢測開關"),
                                                         )
                                                         .changed()
@@ -4050,7 +4021,7 @@ impl ModelDebuggerApp {
                                                                 &mut pin.unit,
                                                             )
                                                             .return_key(None)
-                                                            .id_salt(format!("fin_unit_{}", idx))
+                                                            .id_salt(format!("fin_unit_{idx}"))
                                                             .hint_text("例如: mm、kPa"),
                                                         )
                                                         .changed()
@@ -4101,7 +4072,7 @@ impl ModelDebuggerApp {
                                                         + 1;
                                                     self.type_editor_state.draft.field_out.push(
                                                         crate::type_editor::FieldPinDraft {
-                                                            name: format!("act_{}", next_idx),
+                                                            name: format!("act_{next_idx}"),
                                                             ty: "bool".to_string(),
                                                             required: true,
                                                             label: String::new(),
@@ -4156,7 +4127,7 @@ impl ModelDebuggerApp {
                                                                 &mut pin.name,
                                                             )
                                                             .return_key(None)
-                                                            .id_salt(format!("fout_name_{}", idx))
+                                                            .id_salt(format!("fout_name_{idx}"))
                                                             .hint_text("例如: act1"),
                                                         )
                                                         .changed()
@@ -4165,8 +4136,7 @@ impl ModelDebuggerApp {
                                                     }
 
                                                     egui::ComboBox::from_id_salt(format!(
-                                                        "fout_ty_{}",
-                                                        idx
+                                                        "fout_ty_{idx}"
                                                     ))
                                                     .selected_text(&pin.ty)
                                                     .width(90.0)
@@ -4203,7 +4173,7 @@ impl ModelDebuggerApp {
                                                                 &mut pin.label,
                                                             )
                                                             .return_key(None)
-                                                            .id_salt(format!("fout_lbl_{}", idx))
+                                                            .id_salt(format!("fout_lbl_{idx}"))
                                                             .hint_text("例如: 氣缸伸出電磁閥線圈"),
                                                         )
                                                         .changed()
@@ -4218,7 +4188,7 @@ impl ModelDebuggerApp {
                                                                 &mut pin.unit,
                                                             )
                                                             .return_key(None)
-                                                            .id_salt(format!("fout_unit_{}", idx))
+                                                            .id_salt(format!("fout_unit_{idx}"))
                                                             .hint_text("例如: mm、kPa"),
                                                         )
                                                         .changed()
@@ -4266,7 +4236,7 @@ impl ModelDebuggerApp {
                                                     self.type_editor_state.draft.ctrl.push(
                                                         crate::type_editor::CtrlPinDraft {
                                                             prefix: "cmd".to_string(),
-                                                            suffix: format!("action_{}", next_idx),
+                                                            suffix: format!("action_{next_idx}"),
                                                             ty: "bool".to_string(),
                                                             label: String::new(),
                                                             unit: String::new(),
@@ -4338,8 +4308,7 @@ impl ModelDebuggerApp {
                                                     .enumerate()
                                                 {
                                                     egui::ComboBox::from_id_salt(format!(
-                                                        "ctrl_prefix_{}",
-                                                        idx
+                                                        "ctrl_prefix_{idx}"
                                                     ))
                                                     .selected_text(&pin.prefix)
                                                     .width(80.0)
@@ -4379,7 +4348,7 @@ impl ModelDebuggerApp {
                                                                 &mut pin.suffix,
                                                             )
                                                             .return_key(None)
-                                                            .id_salt(format!("ctrl_suffix_{}", idx))
+                                                            .id_salt(format!("ctrl_suffix_{idx}"))
                                                             .hint_text("例如: start"),
                                                         )
                                                         .changed()
@@ -4406,7 +4375,7 @@ impl ModelDebuggerApp {
                                                                         &mut pin.ty,
                                                                     )
                                                                     .return_key(None)
-                                                                    .id_salt(format!("ctrl_par_ty_{}", idx)),
+                                                                    .id_salt(format!("ctrl_par_ty_{idx}")),
                                                                 )
                                                                 .changed()
                                                             {
@@ -4420,7 +4389,7 @@ impl ModelDebuggerApp {
                                                                         &mut pin.min,
                                                                     )
                                                                     .return_key(None)
-                                                                    .id_salt(format!("ctrl_par_min_{}", idx)),
+                                                                    .id_salt(format!("ctrl_par_min_{idx}")),
                                                                 )
                                                                 .changed()
                                                             {
@@ -4434,7 +4403,7 @@ impl ModelDebuggerApp {
                                                                         &mut pin.max,
                                                                     )
                                                                     .return_key(None)
-                                                                    .id_salt(format!("ctrl_par_max_{}", idx)),
+                                                                    .id_salt(format!("ctrl_par_max_{idx}")),
                                                                 )
                                                                 .changed()
                                                             {
@@ -4448,7 +4417,7 @@ impl ModelDebuggerApp {
                                                                         &mut pin.default_val,
                                                                     )
                                                                     .return_key(None)
-                                                                    .id_salt(format!("ctrl_par_def_{}", idx)),
+                                                                    .id_salt(format!("ctrl_par_def_{idx}")),
                                                                 )
                                                                 .changed()
                                                             {
@@ -4462,7 +4431,7 @@ impl ModelDebuggerApp {
                                                                         &mut pin.unit,
                                                                     )
                                                                     .return_key(None)
-                                                                    .id_salt(format!("ctrl_par_unit_{}", idx))
+                                                                    .id_salt(format!("ctrl_par_unit_{idx}"))
                                                                     .hint_text("單位"),
                                                                 )
                                                                 .changed()
@@ -4478,7 +4447,7 @@ impl ModelDebuggerApp {
                                                                         &mut pin.message,
                                                                     )
                                                                     .return_key(None)
-                                                                    .id_salt(format!("ctrl_err_msg_{}", idx))
+                                                                    .id_salt(format!("ctrl_err_msg_{idx}"))
                                                                     .hint_text("必填警報文字"),
                                                                 )
                                                                 .changed()
@@ -4496,7 +4465,7 @@ impl ModelDebuggerApp {
                                                                         &mut pin.ty,
                                                                     )
                                                                     .return_key(None)
-                                                                    .id_salt(format!("ctrl_pv_ty_{}", idx)),
+                                                                    .id_salt(format!("ctrl_pv_ty_{idx}")),
                                                                 )
                                                                 .changed()
                                                             {
@@ -4510,7 +4479,7 @@ impl ModelDebuggerApp {
                                                                         &mut pin.unit,
                                                                     )
                                                                     .return_key(None)
-                                                                    .id_salt(format!("ctrl_pv_unit_{}", idx))
+                                                                    .id_salt(format!("ctrl_pv_unit_{idx}"))
                                                                     .hint_text("單位"),
                                                                 )
                                                                 .changed()
@@ -4526,7 +4495,7 @@ impl ModelDebuggerApp {
                                                                         &mut pin.ty,
                                                                     )
                                                                     .return_key(None)
-                                                                    .id_salt(format!("ctrl_gen_ty_{}", idx)),
+                                                                    .id_salt(format!("ctrl_gen_ty_{idx}")),
                                                                 )
                                                                 .changed()
                                                             {
@@ -4552,7 +4521,7 @@ impl ModelDebuggerApp {
                                                                 &mut pin.label,
                                                             )
                                                             .return_key(None)
-                                                            .id_salt(format!("ctrl_lbl_{}", idx))
+                                                            .id_salt(format!("ctrl_lbl_{idx}"))
                                                             .hint_text("例如: 手動觸發動作"),
                                                         )
                                                         .changed()
@@ -4604,7 +4573,7 @@ impl ModelDebuggerApp {
                                                         .unwrap_or_else(|| "cylinder".to_string());
                                                     self.type_editor_state.draft.parts.push(
                                                         crate::type_editor::PartSlotDraft {
-                                                            slot_name: format!("part_{}", next_idx),
+                                                            slot_name: format!("part_{next_idx}"),
                                                             target_type: target,
                                                         },
                                                     );
@@ -4655,7 +4624,7 @@ impl ModelDebuggerApp {
                                                                 &mut slot.slot_name,
                                                             )
                                                             .return_key(None)
-                                                            .id_salt(format!("part_slot_name_{}", idx))
+                                                            .id_salt(format!("part_slot_name_{idx}"))
                                                             .hint_text("例如: clamp_cyl"),
                                                         )
                                                         .changed()
@@ -4664,8 +4633,7 @@ impl ModelDebuggerApp {
                                                     }
 
                                                     egui::ComboBox::from_id_salt(format!(
-                                                        "part_target_{}",
-                                                        idx
+                                                        "part_target_{idx}"
                                                     ))
                                                     .selected_text(&slot.target_type)
                                                     .width(200.0)
@@ -4735,7 +4703,7 @@ impl ModelDebuggerApp {
                                         .clicked()
                                     {
                                         match self.type_editor_state.sync_yaml_to_form() {
-                                            Ok(_) => {
+                                            Ok(()) => {
                                                 self.set_toast(
                                                     "已成功套用至視覺表單！",
                                                     Color32::LIGHT_GREEN,
@@ -4807,7 +4775,7 @@ impl ModelDebuggerApp {
                 }
 
                 if let Some(ref err) = self.type_editor_state.save_error {
-                    ui.colored_label(Color32::RED, format!("❌ 儲存錯誤：{}", err));
+                    ui.colored_label(Color32::RED, format!("❌ 儲存錯誤：{err}"));
                 }
 
                 let base_dir_path = self.current_file_path.as_deref().and_then(|p| {
@@ -4825,14 +4793,12 @@ impl ModelDebuggerApp {
                 } else {
                     self.type_editor_state.draft.id.trim()
                 };
-                let full_target_path = types_dir.join(format!("{}.yaml", display_id));
-                let abs_target_path = std::fs::canonicalize(&types_dir)
-                    .map(|d| d.join(format!("{}.yaml", display_id)))
-                    .unwrap_or_else(|_| {
+                let full_target_path = types_dir.join(format!("{display_id}.yaml"));
+                let abs_target_path = std::fs::canonicalize(&types_dir).map_or_else(|_| {
                         std::env::current_dir()
                             .unwrap_or_default()
                             .join(&full_target_path)
-                    });
+                    }, |d| d.join(format!("{display_id}.yaml")));
 
                 ui.label(
                     RichText::new(format!(
@@ -4901,7 +4867,7 @@ impl ModelDebuggerApp {
                 Err(diags) => {
                     let msg = diags
                         .iter()
-                        .map(|d| d.to_string())
+                        .map(std::string::ToString::to_string)
                         .collect::<Vec<_>>()
                         .join("\n");
                     self.type_editor_state.validation_errors = diags;
@@ -4921,7 +4887,7 @@ impl ModelDebuggerApp {
 
         let in_use = self.project.units_using_type(&type_id);
         let is_override = self.project.is_local_override(&type_id);
-        let is_pure_standard = self.project.is_standard_type(&type_id) && !is_override;
+        let is_pure_standard = ProjectModel::is_standard_type(&type_id) && !is_override;
 
         let mut open = true;
         let mut confirm_delete = false;
@@ -4936,17 +4902,17 @@ impl ModelDebuggerApp {
                 if is_pure_standard {
                     ui.colored_label(
                         Color32::RED,
-                        format!("❌ 類型「{}」為核心標準類型，不可刪除！", type_id),
+                        format!("❌ 類型「{type_id}」為核心標準類型，不可刪除！"),
                     );
                     ui.add_space(8.0);
                     if ui.button("關閉").clicked() {
                         close_modal = true;
                     }
                 } else if !in_use.is_empty() {
-                    ui.colored_label(Color32::RED, format!("❌ 無法刪除類型「{}」！", type_id));
+                    ui.colored_label(Color32::RED, format!("❌ 無法刪除類型「{type_id}」！"));
                     ui.label(RichText::new("專案中目前有以下 Unit 正在使用此類型：").strong());
                     for u in &in_use {
-                        ui.label(format!("  • Unit: {}", u));
+                        ui.label(format!("  • Unit: {u}"));
                     }
                     ui.add_space(4.0);
                     ui.label("請先修改或刪除上述 Unit 後，才能刪除此類型。");
@@ -4957,11 +4923,10 @@ impl ModelDebuggerApp {
                 } else {
                     if is_override {
                         ui.label(format!(
-                            "您確定要刪除本地自訂覆蓋並還原為標準 Unit 類型「{}」嗎？",
-                            type_id
+                            "您確定要刪除本地自訂覆蓋並還原為標準 Unit 類型「{type_id}」嗎？"
                         ));
                     } else {
-                        ui.label(format!("您確定要刪除自訂 Unit 類型「{}」嗎？", type_id));
+                        ui.label(format!("您確定要刪除自訂 Unit 類型「{type_id}」嗎？"));
                     }
                     ui.colored_label(
                         Color32::YELLOW,
@@ -5005,12 +4970,12 @@ impl ModelDebuggerApp {
                             path.display()
                         )
                     } else {
-                        format!("已成功刪除 Unit 類型「{}」", type_id)
+                        format!("已成功刪除 Unit 類型「{type_id}」")
                     };
                     self.set_toast(msg, Color32::LIGHT_GREEN);
                 }
                 Err(e) => {
-                    self.set_toast(format!("刪除失敗：{}", e), Color32::RED);
+                    self.set_toast(format!("刪除失敗：{e}"), Color32::RED);
                 }
             }
         } else if close_modal || !open {
@@ -5098,7 +5063,7 @@ impl ModelDebuggerApp {
                 let _ = std::fs::create_dir_all(parent);
             }
             match std::fs::write(&self.export_type_path, &self.export_type_yaml) {
-                Ok(_) => {
+                Ok(()) => {
                     let abs_path = std::fs::canonicalize(path)
                         .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default().join(path));
                     self.show_export_type_modal = false;
@@ -5108,7 +5073,7 @@ impl ModelDebuggerApp {
                     );
                 }
                 Err(e) => {
-                    self.set_toast(format!("匯出失敗：{}", e), Color32::RED);
+                    self.set_toast(format!("匯出失敗：{e}"), Color32::RED);
                 }
             }
         } else if close_modal || !open {
@@ -5142,7 +5107,7 @@ impl ModelDebuggerApp {
                 ui.add_space(8.0);
 
                 if let Some(ref err) = self.manage_plcs_error {
-                    ui.label(RichText::new(format!("⚠️ {}", err)).color(Color32::LIGHT_RED));
+                    ui.label(RichText::new(format!("⚠️ {err}")).color(Color32::LIGHT_RED));
                     ui.add_space(6.0);
                 }
 
@@ -5168,7 +5133,7 @@ impl ModelDebuggerApp {
                             );
 
                             ui.label(
-                                RichText::new(format!("(包含 {} 個點位)", tag_count))
+                                RichText::new(format!("(包含 {tag_count} 個點位)"))
                                     .small()
                                     .color(Color32::LIGHT_GRAY),
                             );
@@ -5244,7 +5209,7 @@ impl ModelDebuggerApp {
                                 .project
                                 .add_plc(self.new_plc_id.trim().to_string(), self.new_plc_family)
                             {
-                                Ok(_) => {
+                                Ok(()) => {
                                     self.trigger_validation();
                                     self.set_toast(
                                         format!("已成功新增 PLC `{}`", self.new_plc_id.trim()),
@@ -5271,9 +5236,9 @@ impl ModelDebuggerApp {
 
         if let Some(del_id) = plc_to_delete {
             match self.project.delete_plc(&del_id) {
-                Ok(_) => {
+                Ok(()) => {
                     self.trigger_validation();
-                    self.set_toast(format!("已刪除 PLC `{}`", del_id), Color32::LIGHT_RED);
+                    self.set_toast(format!("已刪除 PLC `{del_id}`"), Color32::LIGHT_RED);
                     self.new_plc_id = self.project.next_available_plc_id();
                     self.manage_plcs_error = None;
                 }
@@ -5319,21 +5284,20 @@ impl ModelDebuggerApp {
                     ui.label(RichText::new("⚠️").size(32.0));
                     ui.vertical(|ui| {
                         let project_name = if let Some(ref path) = self.current_file_path {
-                            format!("檔案 `{}`", path)
+                            format!("檔案 `{path}`")
                         } else {
                             format!("未命名專案 `{}`", self.project.machine_id)
                         };
 
                         ui.label(
-                            RichText::new(format!("目前{}有修改尚未儲存！", project_name))
+                            RichText::new(format!("目前{project_name}有修改尚未儲存！"))
                                 .strong()
                                 .color(Color32::WHITE),
                         );
                         ui.add_space(2.0);
                         ui.label(
                             RichText::new(format!(
-                                "若直接執行【{}】，所有未儲存的變更將會永久遺失。",
-                                target_desc
+                                "若直接執行【{target_desc}】，所有未儲存的變更將會永久遺失。"
                             ))
                             .color(Color32::LIGHT_GRAY),
                         );

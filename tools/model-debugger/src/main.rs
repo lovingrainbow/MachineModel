@@ -139,7 +139,7 @@ mod tests {
                 )
             });
             println!("galley text: {}, size: {:?}", galley.text(), galley.size());
-            assert!(!galley.rows.is_empty());
+            assert_ne!(galley.rows.len(), 0);
         });
     }
 
@@ -214,7 +214,7 @@ mod tests {
         assert_eq!(tags[0].label.as_deref(), Some("入口開關"));
 
         let preset = generate_inovance_easy_preset("plc1");
-        assert!(!preset.is_empty());
+        assert_ne!(preset.len(), 0);
         assert!(preset.iter().any(|t| t.address == "X00"));
         assert!(preset.iter().any(|t| t.address == "Y00"));
     }
@@ -263,8 +263,8 @@ mod tests {
         assert_eq!(p.machine_title.as_deref(), Some("測試機台"));
         assert_eq!(p.plcs.len(), 1);
         assert_eq!(p.plcs[0].family, Family::MelsecFxSerialTcp);
-        assert!(p.units.is_empty());
-        assert!(p.tags.is_empty());
+        assert_eq!(p.units.len(), 0);
+        assert_eq!(p.tags.len(), 0);
 
         // 新增一個 Unit
         p.add_unit("sensor1".to_string(), "photoelectric_sensor".to_string(), 1);
@@ -364,7 +364,7 @@ mod tests {
         let mut p = ProjectModel::demo();
 
         // 1. 核心標準類型不可刪除
-        assert!(p.is_standard_type("cylinder_double"));
+        assert!(ProjectModel::is_standard_type("cylinder_double"));
         let del_std = p.delete_custom_type("cylinder_double");
         assert!(del_std.is_err(), "標準類型應不可被刪除");
 
@@ -382,7 +382,7 @@ mod tests {
             save_res.err()
         );
 
-        assert!(!p.is_standard_type("custom_cylinder"));
+        assert!(!ProjectModel::is_standard_type("custom_cylinder"));
         assert!(p.catalog.get("custom_cylinder").is_some());
 
         // 3. 在專案中新增使用該自訂類型的 Unit
@@ -397,7 +397,7 @@ mod tests {
 
         // 5. 移除該 Unit 後即可順利刪除
         p.delete_unit("cyl_custom_1");
-        assert!(p.units_using_type("custom_cylinder").is_empty());
+        assert_eq!(p.units_using_type("custom_cylinder").len(), 0);
 
         let del_ok = p.delete_custom_type("custom_cylinder");
         assert!(del_ok.is_ok(), "無 Unit 引用時自訂類型應可成功刪除");
@@ -424,7 +424,7 @@ mod tests {
             save_res.err()
         );
 
-        assert!(p.is_standard_type("cylinder_double"));
+        assert!(ProjectModel::is_standard_type("cylinder_double"));
         assert!(p.is_local_override("cylinder_double"));
         assert_eq!(
             p.catalog.get("cylinder_double").unwrap().title,
@@ -640,8 +640,7 @@ mod tests {
         let yaml = draft.to_yaml_string();
         assert!(
             yaml.contains("error_jammed: { message: \"異常：送料機卡料，請檢查進料通道（手動排除後復歸）\", label: \"卡料異常：料斗堵塞\" }"),
-            "YAML 應將中文與標點正確輸出為引號跳脫字串：\n{}",
-            yaml
+            "YAML 應將中文與標點正確輸出為引號跳脫字串：\n{yaml}"
         );
 
         // 3. 反向解析應 100% 還原

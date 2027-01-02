@@ -1,9 +1,10 @@
 //! Unit 類型庫編輯器 (Unit Type Editor)
 //!
 //! 提供視覺化表單與 YAML 原始碼雙向編輯，支援新建、編輯、複製、刪除自訂 Unit 類型，
-//! 並即時呼叫 machine_model 核心的 SC2 / SC3 規範檢核。
+//! 並即時呼叫 `machine_model` 核心的 SC2 / SC3 規範檢核。
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use machine_model::diag::Diagnostic;
 use machine_model::naming;
@@ -129,7 +130,7 @@ impl UnitTypeDraft {
         }
     }
 
-    /// 從現有的 UnitType 實例轉成草稿
+    /// 從現有的 `UnitType` 實例轉成草稿
     pub fn from_unit_type(ut: &UnitType) -> Self {
         let mut field_in = Vec::new();
         for (name, pin) in &ut.field.input.0 {
@@ -171,8 +172,8 @@ impl UnitTypeDraft {
                     ty: ty_str,
                     label: pin.label.clone().unwrap_or_default(),
                     unit: pin.unit.clone().unwrap_or_default(),
-                    min: pin.min.map(|v| v.to_string()).unwrap_or_default(),
-                    max: pin.max.map(|v| v.to_string()).unwrap_or_default(),
+                    min: pin.min.map_or_default(|v| v.to_string()),
+                    max: pin.max.map_or_default(|v| v.to_string()),
                     default_val: default_str,
                     message: pin.message.clone().unwrap_or_default(),
                     priority: pin.priority,
@@ -210,9 +211,9 @@ impl UnitTypeDraft {
     /// 輸出為嚴格符合 machine.yaml v2 標準之 Unit 類型 YAML
     pub fn to_yaml_string(&self) -> String {
         let mut out = String::new();
-        out.push_str(&format!("id: {}\n", self.id.trim()));
-        out.push_str(&format!("version: {}\n", self.version.max(1)));
-        out.push_str(&format!("title: {}\n", escape_yaml_str(self.title.trim())));
+        let _ = writeln!(out, "id: {}", self.id.trim());
+        let _ = writeln!(out, "version: {}", self.version.max(1));
+        let _ = writeln!(out, "title: {}", escape_yaml_str(self.title.trim()));
 
         // field 區塊
         if !self.field_in.is_empty() || !self.field_out.is_empty() {
@@ -234,7 +235,7 @@ impl UnitTypeDraft {
                     if !p.unit.trim().is_empty() {
                         props.push(format!("unit: {}", p.unit.trim()));
                     }
-                    out.push_str(&format!("    {}: {{ {} }}\n", name, props.join(", ")));
+                    let _ = writeln!(out, "    {name}: {{ {} }}", props.join(", "));
                 }
             }
             if !self.field_out.is_empty() {
@@ -254,7 +255,7 @@ impl UnitTypeDraft {
                     if !p.unit.trim().is_empty() {
                         props.push(format!("unit: {}", p.unit.trim()));
                     }
-                    out.push_str(&format!("    {}: {{ {} }}\n", name, props.join(", ")));
+                    let _ = writeln!(out, "    {name}: {{ {} }}", props.join(", "));
                 }
             }
         }
@@ -268,7 +269,7 @@ impl UnitTypeDraft {
                     continue;
                 }
                 let prefix = p.prefix.trim();
-                let full_name = format!("{}_{}", prefix, s);
+                let full_name = format!("{prefix}_{s}");
                 let mut props = Vec::new();
 
                 if prefix == "par" {
@@ -277,15 +278,15 @@ impl UnitTypeDraft {
                     } else {
                         p.ty.trim()
                     };
-                    props.push(format!("type: {}", ty));
+                    props.push(format!("type: {ty}"));
                     if !p.unit.trim().is_empty() {
                         props.push(format!("unit: {}", p.unit.trim()));
                     }
                     if let Ok(min_f) = p.min.trim().parse::<f64>() {
-                        props.push(format!("min: {}", min_f));
+                        props.push(format!("min: {min_f}"));
                     }
                     if let Ok(max_f) = p.max.trim().parse::<f64>() {
-                        props.push(format!("max: {}", max_f));
+                        props.push(format!("max: {max_f}"));
                     }
                     if !p.default_val.trim().is_empty() {
                         props.push(format!("default: {}", p.default_val.trim()));
@@ -298,7 +299,7 @@ impl UnitTypeDraft {
                     };
                     props.push(format!("message: {}", escape_yaml_str(msg)));
                     if let Some(priority) = p.priority {
-                        props.push(format!("priority: {}", priority));
+                        props.push(format!("priority: {priority}"));
                     }
                 } else if prefix == "pv" || prefix == "msg" {
                     let ty = if p.ty.trim().is_empty() {
@@ -310,7 +311,7 @@ impl UnitTypeDraft {
                     } else {
                         p.ty.trim()
                     };
-                    props.push(format!("type: {}", ty));
+                    props.push(format!("type: {ty}"));
                     if !p.unit.trim().is_empty() {
                         props.push(format!("unit: {}", p.unit.trim()));
                     }
@@ -328,7 +329,7 @@ impl UnitTypeDraft {
                             WriteAction::Latch => "latch",
                             WriteAction::Heartbeat => "heartbeat",
                         };
-                        props.push(format!("action: {}", act));
+                        props.push(format!("action: {act}"));
                     }
                 }
 
@@ -349,31 +350,31 @@ impl UnitTypeDraft {
                 }
 
                 if props.is_empty() {
-                    out.push_str(&format!("  {}: {{}}\n", full_name));
+                    let _ = writeln!(out, "  {full_name}: {{}}");
                 } else {
-                    out.push_str(&format!("  {}: {{ {} }}\n", full_name, props.join(", ")));
+                    let _ = writeln!(out, "  {full_name}: {{ {} }}", props.join(", "));
                 }
             }
         }
 
         // parts 區塊
-        if !self.parts.is_empty() {
+        if self.parts.is_empty() {
+            out.push_str("parts: {}\n");
+        } else {
             out.push_str("parts:\n");
             for part in &self.parts {
                 let s = part.slot_name.trim();
                 let t = part.target_type.trim();
                 if !s.is_empty() && !t.is_empty() {
-                    out.push_str(&format!("  {}: {}\n", s, t));
+                    let _ = writeln!(out, "  {s}: {t}");
                 }
             }
-        } else {
-            out.push_str("parts: {}\n");
         }
 
         out
     }
 
-    /// 呼叫 machine_model 核心進行嚴格 SC2 / SC3 驗證
+    /// 呼叫 `machine_model` 核心進行嚴格 SC2 / SC3 驗證
     pub fn validate(&self) -> Result<UnitType, Vec<Diagnostic>> {
         let yaml = self.to_yaml_string();
         parse_unit_type(&self.id, &yaml)
@@ -430,7 +431,7 @@ impl TypeEditorModalState {
     pub fn open_edit(&mut self, ut: &UnitType) {
         self.is_open = true;
         self.is_new = false;
-        self.original_id = ut.id.clone();
+        self.original_id.clone_from(&ut.id);
         self.draft = UnitTypeDraft::from_unit_type(ut);
         self.raw_yaml = self.draft.to_yaml_string();
         self.current_tab = TypeEditTab::VisualForm;
@@ -457,7 +458,7 @@ impl TypeEditorModalState {
     pub fn open_override(&mut self, ut: &UnitType) {
         self.is_open = true;
         self.is_new = false;
-        self.original_id = ut.id.clone();
+        self.original_id.clone_from(&ut.id);
         let draft = UnitTypeDraft::from_unit_type(ut);
         self.draft = draft;
         self.raw_yaml = self.draft.to_yaml_string();
@@ -482,7 +483,7 @@ impl TypeEditorModalState {
                 Ok(())
             }
             Err(diags) => {
-                self.validation_errors = diags.clone();
+                self.validation_errors.clone_from(&diags);
                 Err(diags)
             }
         }
