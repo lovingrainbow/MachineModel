@@ -8,7 +8,7 @@ machine:
 units:
   - id: cyl1
     type: cylinder_double
-    type_version: 1
+    type_version: 2
     bind:
       lim_ext: plc1.X_Cyl1_Ext_LS
       lim_ret: null
@@ -16,7 +16,7 @@ units:
       man_ext: plc1.M_Cyl1_ManExt
   - id: machine
     type: machine_ctrl
-    type_version: 2
+    type_version: 3
     bind:
       stn: cyl1
 tags:

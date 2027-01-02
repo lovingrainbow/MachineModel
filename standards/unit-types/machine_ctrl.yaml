@@ -1,13 +1,23 @@
 id: machine_ctrl
-version: 2
+version: 3
 title: 機台根（最小框架）
 ctrl:
-  man_start:   { label: 啟動 }
-  man_stop:    { label: 停止 }
-  man_reset:   { label: 復歸 }
+  man_start:   { label: 啟動, action: pulse }
+  man_stop:    { label: 停止, action: pulse }
+  man_reset:   { label: 復歸, action: pulse }
+  # 註記：man_mode／at_mode 的數值意義尚未定義，待使用者提供後再補 values。
   man_mode:    { type: int16 }
   at_mode:     { type: int16 }
+  at_state:
+    type: int16
+    values:
+      0: 停止
+      1: 原點復歸
+      2: 自動
+      3: 暫停
+      4: 異常
+      5: 手動
   at_running:  {}
-  error_estop: { message: 緊急停止 }
+  error_estop: { message: 緊急停止, priority: 90 }
 parts:
   stn: station_load

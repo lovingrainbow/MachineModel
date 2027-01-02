@@ -234,7 +234,7 @@ mod tests {
         assert_eq!(p.units.len(), 3);
 
         // 新增 Unit
-        p.add_unit("cyl2".to_string(), "cylinder_double".to_string(), 1);
+        p.add_unit("cyl2".to_string(), "cylinder_double".to_string(), 2);
         assert_eq!(p.units.len(), 4);
         let cyl2 = p.units.iter().find(|u| u.id == "cyl2").unwrap();
         assert!(cyl2.bind.contains_key("lim_ext"));

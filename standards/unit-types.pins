@@ -1,6 +1,6 @@
 # 標準 Unit 類型的版本釘選：<id> <version> <內容雜湊>
 # 改了類型檔內容就必須調高 version，並重新產生本檔：
 #   cargo test -p machine-model --test standard_pins print_pins -- --ignored --nocapture
-cylinder_double 1 b1c170560ca482fc
-machine_ctrl 2 c2e24b4d1d0ffe76
+cylinder_double 2 21279b1e1abcfb5d
+machine_ctrl 3 43e309e695306f52
 station_load 1 9ac2bd329d3ad06c

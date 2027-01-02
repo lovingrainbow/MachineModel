@@ -129,7 +129,7 @@ fn unit_tree_and_paths() {
     assert_eq!(u("machine").path, "machine");
     assert_eq!(u("cyl1").parent.as_deref(), Some("st1"));
     assert_eq!(u("cyl1").path, "machine/st1/cyl1");
-    assert_eq!(u("cyl1").type_version, 1);
+    assert_eq!(u("cyl1").type_version, 2);
 }
 
 #[test]
@@ -220,8 +220,8 @@ fn fingerprint_pins_source_and_type_versions() {
     assert_eq!(
         v,
         [
-            ("cylinder_double", 1),
-            ("machine_ctrl", 2),
+            ("cylinder_double", 2),
+            ("machine_ctrl", 3),
             ("station_load", 1)
         ]
     );
@@ -273,8 +273,19 @@ fn resolved_pin_carries_values_and_omits_when_absent() {
         .find(|p| p.unit_id == "machine" && p.pin == "at_mode")
         .unwrap();
     assert_eq!(old_mode.values, None);
-    let old_yaml = serde_yaml_ng::to_string(&r_old).unwrap();
-    assert!(!old_yaml.contains("values:"), "{old_yaml}");
+    let old_mode_yaml = serde_yaml_ng::to_string(old_mode).unwrap();
+    assert!(!old_mode_yaml.contains("values:"), "{old_mode_yaml}");
+
+    // 標準類型 machine_ctrl v3 的 at_state 帶出狀態值對照表
+    let std_state = r_old
+        .pins
+        .iter()
+        .find(|p| p.unit_id == "machine" && p.pin == "at_state")
+        .unwrap();
+    let std_state_vals = std_state.values.as_ref().unwrap();
+    assert_eq!(std_state_vals.get(&0).map(String::as_str), Some("停止"));
+    assert_eq!(std_state_vals.get(&1).map(String::as_str), Some("原點復歸"));
+    assert_eq!(std_state_vals.get(&5).map(String::as_str), Some("手動"));
 
     // 有宣告 values 的本地類型：ResolvedPin 與序列化皆帶出對照表
     let local_type = "\
@@ -355,6 +366,8 @@ fn resolved_pin_carries_error_priority_and_defaults_to_50() {
     let r_old = resolved();
     let old_ext = r_old.alarms().find(|p| p.pin == "error_ext").unwrap();
     assert_eq!(old_ext.priority, Some(50));
+    let std_estop = r_old.alarms().find(|p| p.pin == "error_estop").unwrap();
+    assert_eq!(std_estop.priority, Some(90));
     let old_man = r_old
         .pins
         .iter()

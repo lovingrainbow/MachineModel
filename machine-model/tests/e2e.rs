@@ -46,8 +46,8 @@ fn load_rule_errors_stop_before_the_unit_rules() {
 #[test]
 fn stale_type_version_is_u2() {
     let stale = FIXTURE.replace(
-        "id: cyl1, type: cylinder_double, type_version: 1",
         "id: cyl1, type: cylinder_double, type_version: 2",
+        "id: cyl1, type: cylinder_double, type_version: 1",
     );
     assert_eq!(codes(&stale), ["U2"]);
 }

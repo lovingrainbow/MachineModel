@@ -80,9 +80,9 @@ fn local_type_overriding_a_standard_type_drops_its_sidecar() {
     let (cat, _) = catalog()
         .with_st(&[("cylinder_double", CYLINDER_ST)])
         .unwrap();
-    let local = CYLINDER_YAML.replace("version: 1", "version: 2");
+    let local = CYLINDER_YAML.replace("version: 2", "version: 3");
     let (cat, _) = cat.with_local(&[("local.yaml", local.as_str())]).unwrap();
-    assert_eq!(cat.get("cylinder_double").unwrap().version, 2);
+    assert_eq!(cat.get("cylinder_double").unwrap().version, 3);
     assert_eq!(cat.st_source("cylinder_double"), None);
 }
 

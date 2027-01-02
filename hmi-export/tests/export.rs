@@ -170,3 +170,76 @@ fn only_alarm_status_items_have_is_alarm_true() {
     assert!(alarm_items > 0, "警報頁應至少有一個布林警報項目");
     assert!(other_lamp_items > 0, "其他頁應至少有一個非警報指示燈項目");
 }
+
+#[test]
+fn standard_machine_ctrl_and_cylinder_double_export_without_hmi5() {
+    let yaml = "\
+schema_version: 2
+machine:
+  id: std_demo
+  plcs:
+    - { id: plc1, family: inovance_easy }
+units:
+  - id: machine
+    type: machine_ctrl
+    type_version: 3
+    bind:
+      stn: st1
+      man_start: plc1.M_Start
+      man_stop: plc1.M_Stop
+      man_reset: plc1.M_Reset
+      at_state: plc1.D_State
+      at_running: plc1.M_Running
+      error_estop: plc1.M_Estop
+  - { id: st1, type: station_load, type_version: 1, bind: { cyl: cyl1 } }
+  - id: cyl1
+    type: cylinder_double
+    type_version: 2
+    bind:
+      lim_ext: plc1.X_Ext
+      lim_ret: plc1.X_Ret
+      valve_ext: plc1.Y_Ext
+      valve_ret: plc1.Y_Ret
+      man_ext: plc1.M_Ext
+      man_ret: plc1.M_Ret
+      error_ext: plc1.M_ErrExt
+      error_ret: plc1.M_ErrRet
+tags:
+  - { id: plc1.M_Start, address: M0, type: bool }
+  - { id: plc1.M_Stop, address: M1, type: bool }
+  - { id: plc1.M_Reset, address: M2, type: bool }
+  - { id: plc1.D_State, address: D0, type: int16 }
+  - { id: plc1.M_Running, address: M3, type: bool }
+  - { id: plc1.M_Estop, address: M4, type: bool, safety_monitor: true }
+  - { id: plc1.X_Ext, address: X0, type: bool }
+  - { id: plc1.X_Ret, address: X1, type: bool }
+  - { id: plc1.Y_Ext, address: Y0, type: bool }
+  - { id: plc1.Y_Ret, address: Y1, type: bool }
+  - { id: plc1.M_Ext, address: M10, type: bool }
+  - { id: plc1.M_Ret, address: M11, type: bool }
+  - { id: plc1.M_ErrExt, address: M20, type: bool }
+  - { id: plc1.M_ErrRet, address: M21, type: bool }
+";
+    let catalog = UnitCatalog::standard();
+    let model = machine_model::load_checked(yaml, &catalog)
+        .expect("標準機台模型應通過檢查")
+        .resolved;
+    let signoff_yaml = "\
+buttons:
+  - { pin: machine.man_start, permission: P01, confirm: false, confirmed: true }
+  - { pin: machine.man_stop, permission: P01, confirm: false, confirmed: true }
+  - { pin: machine.man_reset, permission: P01, confirm: false, confirmed: true }
+  - { pin: cyl1.man_ext, permission: P01, confirm: false, confirmed: true }
+  - { pin: cyl1.man_ret, permission: P01, confirm: false, confirmed: true }
+";
+    let out = export(&model, &catalog, &signoff(signoff_yaml), false).expect("匯出");
+    assert!(
+        !out.warnings.iter().any(|w| w.code == "HMI5"),
+        "不應出現 HMI5：{:?}",
+        out.warnings
+    );
+    let overview = file(&out, "config/views/overview.yaml").expect("總覽");
+    assert_eq!(overview.matches("action: pulse").count(), 3, "{overview}");
+    let manual = file(&out, "config/views/manual.yaml").expect("手動");
+    assert_eq!(manual.matches("action: jog").count(), 2, "{manual}");
+}

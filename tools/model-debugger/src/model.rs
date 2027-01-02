@@ -161,7 +161,7 @@ impl ProjectModel {
             UnitConfig {
                 id: "machine".to_string(),
                 ty: "machine_ctrl".to_string(),
-                type_version: 2,
+                type_version: 3,
                 bind: machine_bind,
             },
             UnitConfig {
@@ -173,7 +173,7 @@ impl ProjectModel {
             UnitConfig {
                 id: "cyl1".to_string(),
                 ty: "cylinder_double".to_string(),
-                type_version: 1,
+                type_version: 2,
                 bind: cyl1_bind,
             },
         ];

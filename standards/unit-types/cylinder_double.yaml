@@ -1,5 +1,5 @@
 id: cylinder_double
-version: 1
+version: 2
 title: 雙作用氣缸
 field:
   in:
@@ -12,8 +12,8 @@ ctrl:
   cmd_ext:       { type: bool }
   cmd_ret:       { type: bool }
   ena_ext:       { type: bool }
-  man_ext:       { type: bool, label: 伸出 }
-  man_ret:       { type: bool, label: 縮回 }
+  man_ext:       { type: bool, label: 伸出, action: jog }
+  man_ret:       { type: bool, label: 縮回, action: jog }
   at_ext:        { type: bool }
   at_ret:        { type: bool }
   par_ext_time:  { type: int16, unit: ms, min: 0, max: 30000, default: 3000 }

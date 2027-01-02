@@ -10,7 +10,7 @@ fn full_fixture_loads_with_no_diagnostics() {
     assert_eq!(model.tags.len(), 8);
     assert_eq!(model.variables.len(), 1);
     assert_eq!(model.units.len(), 2);
-    assert_eq!(model.units[0].type_version, 1);
+    assert_eq!(model.units[0].type_version, 2);
 }
 
 #[test]

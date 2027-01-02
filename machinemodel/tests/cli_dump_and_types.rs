@@ -74,7 +74,7 @@ fn dump_invalid_model_exits_1_without_output() {
     let bad = dir.join("machine.yaml");
     std::fs::write(
         &bad,
-        "schema_version: 2\nmachine:\n  id: demo\n  plcs:\n    - { id: plc1, family: inovance_easy }\nunits:\n  - { id: machine, type: machine_ctrl, type_version: 2, bind: { stn: ghost } }\ntags: []\n",
+        "schema_version: 2\nmachine:\n  id: demo\n  plcs:\n    - { id: plc1, family: inovance_easy }\nunits:\n  - { id: machine, type: machine_ctrl, type_version: 3, bind: { stn: ghost } }\ntags: []\n",
     )
     .unwrap();
     let out = run(&["dump", &bad.display().to_string()]);
@@ -148,9 +148,19 @@ fn dump_outputs_pin_values_when_present_and_omits_on_legacy_types() {
     let legacy_json: serde_json::Value = serde_json::from_str(&stdout(&legacy)).unwrap();
     let legacy_pins = legacy_json["pins"].as_array().unwrap();
     assert!(
-        legacy_pins.iter().all(|p| p.get("values").is_none()),
-        "舊類型檔不應輸出 values 欄位"
+        legacy_pins
+            .iter()
+            .filter(|p| p["pin"] != "at_state")
+            .all(|p| p.get("values").is_none()),
+        "未宣告 values 的接腳不應輸出 values 欄位"
     );
+    let std_at_state = legacy_pins
+        .iter()
+        .find(|p| p["unit_id"] == "machine" && p["pin"] == "at_state")
+        .unwrap();
+    assert_eq!(std_at_state["values"]["0"], "停止");
+    assert_eq!(std_at_state["values"]["1"], "原點復歸");
+    assert_eq!(std_at_state["values"]["5"], "手動");
 
     let dir = fresh_dir("cli-dump-values");
     std::fs::create_dir_all(dir.join("types")).unwrap();
