@@ -58,6 +58,8 @@ pub struct CtrlPin {
     pub max: Option<f64>,
     pub default: Option<Scalar>,
     pub message: Option<String>,
+    /// 警報優先級（`1～100`，省略預設 `50`），只用於 `error_` 接腳（規格 §4.1）。
+    pub priority: Option<u8>,
     /// 寫入模式，只用於 bool 的 `man_` 接腳；省略時只能直接寫值。
     pub action: Option<WriteAction>,
     /// 整數狀態／模式值對照表（整數 → 名稱），只用於整數標量 `at_*` 或 `man_*` 接腳（規格 §4.1、U26）。
@@ -119,10 +121,22 @@ pub enum WriteAction {
     Heartbeat,
 }
 
+/// `error_` 接腳省略 `priority` 時的預設優先級（規格 §4.1）。
+pub const DEFAULT_ERROR_PRIORITY: u8 = 50;
+
 impl CtrlPin {
     /// 明寫的 `type`，否則該前綴的預設型別；兩者都沒有回 `None`（SC3 會擋下）。
     pub fn type_text(&self, prefix: Prefix) -> Option<&str> {
         self.ty.as_deref().or(prefix.info().default_type)
+    }
+
+    /// `error_` 接腳的有效優先級（明寫值或預設 `50`）；非 `error_` 前綴回 `None`。
+    pub fn error_priority(&self, prefix: Prefix) -> Option<u8> {
+        if prefix == Prefix::Error {
+            Some(self.priority.unwrap_or(DEFAULT_ERROR_PRIORITY))
+        } else {
+            None
+        }
     }
 }
 
@@ -437,6 +451,21 @@ fn check_structure(t: &UnitType) -> Vec<Diagnostic> {
                 "`error_` 接腳必須有非空的 message",
             ));
         }
+        if let Some(priority) = pin.priority {
+            if prefix != Prefix::Error {
+                out.push(Diagnostic::error(
+                    "SC2",
+                    &loc,
+                    "`priority` 只能用於 `error_` 接腳",
+                ));
+            } else if !(1..=100).contains(&priority) {
+                out.push(Diagnostic::error(
+                    "SC3",
+                    &loc,
+                    format!("`priority` 必須是 1～100 的整數，目前為 {priority}"),
+                ));
+            }
+        }
     }
 
     for (name, ty) in &t.parts.0 {
@@ -717,5 +746,54 @@ parts: {}
         let conflict_bool =
             with("  man_mode: { type: bool, action: pulse, values: { 0: 停止 } }\n");
         assert_eq!(codes(&conflict_bool), ["SC3"]);
+    }
+
+    #[test]
+    fn error_priority_accepts_1_to_100_and_defaults_to_50() {
+        for prio in [1_u8, 50, 90, 100] {
+            let text = with(&format!(
+                "  error_a: {{ message: 異常, priority: {prio} }}\n"
+            ));
+            let parsed = parse_unit_type("t.yaml", &text).unwrap();
+            let pin = parsed.ctrl.get("error_a").unwrap();
+            assert_eq!(pin.priority, Some(prio));
+            assert_eq!(pin.error_priority(Prefix::Error), Some(prio));
+        }
+
+        let omitted = with("  error_a: { message: 異常 }\n  man_a: {}\n");
+        let parsed = parse_unit_type("t.yaml", &omitted).unwrap();
+        let err_pin = parsed.ctrl.get("error_a").unwrap();
+        assert_eq!(err_pin.priority, None);
+        assert_eq!(err_pin.error_priority(Prefix::Error), Some(50));
+        let man_pin = parsed.ctrl.get("man_a").unwrap();
+        assert_eq!(man_pin.error_priority(Prefix::Man), None);
+    }
+
+    #[test]
+    fn error_priority_rejects_out_of_range_bad_type_and_non_error_pins() {
+        for bad in [
+            with("  error_a: { message: 異常, priority: 0 }\n"),
+            with("  error_a: { message: 異常, priority: 101 }\n"),
+        ] {
+            assert_eq!(codes(&bad), ["SC3"], "{bad}");
+        }
+
+        for bad in [
+            with("  error_a: { message: 異常, priority: -1 }\n"),
+            with("  error_a: { message: 異常, priority: 256 }\n"),
+            with("  error_a: { message: 異常, priority: \"high\" }\n"),
+            with("  error_a: { message: 異常, priority: 1.5 }\n"),
+            with("  man_ext: { type: bool, priority: 80 }\n"),
+            with("  at_ext: { priority: 50 }\n"),
+            with("  sts_ok: { priority: 50 }\n"),
+            with("  cmd_run: { priority: 50 }\n"),
+            with("  ena_run: { priority: 50 }\n"),
+            with("  count_n: { priority: 50 }\n"),
+            with("  pv_temp: { type: int16, priority: 50 }\n"),
+            with("  msg_info: { type: 'string:16', priority: 50 }\n"),
+            with("  par_t: { type: int16, min: 0, max: 10, default: 5, priority: 50 }\n"),
+        ] {
+            assert_eq!(codes(&bad), ["SC2"], "{bad}");
+        }
     }
 }

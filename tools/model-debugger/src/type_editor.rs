@@ -44,6 +44,7 @@ pub struct CtrlPinDraft {
     pub max: String,
     pub default_val: String,
     pub message: String,
+    pub priority: Option<u8>,
     pub action: Option<WriteAction>,
     pub values: Option<BTreeMap<i64, String>>,
 }
@@ -91,6 +92,7 @@ impl UnitTypeDraft {
                     max: String::new(),
                     default_val: String::new(),
                     message: String::new(),
+                    priority: None,
                     action: None,
                     values: None,
                 },
@@ -104,6 +106,7 @@ impl UnitTypeDraft {
                     max: String::new(),
                     default_val: String::new(),
                     message: String::new(),
+                    priority: None,
                     action: None,
                     values: None,
                 },
@@ -117,6 +120,7 @@ impl UnitTypeDraft {
                     max: String::new(),
                     default_val: String::new(),
                     message: "單元動作逾時異常".to_string(),
+                    priority: None,
                     action: None,
                     values: None,
                 },
@@ -171,6 +175,7 @@ impl UnitTypeDraft {
                     max: pin.max.map(|v| v.to_string()).unwrap_or_default(),
                     default_val: default_str,
                     message: pin.message.clone().unwrap_or_default(),
+                    priority: pin.priority,
                     action: pin.action,
                     values: pin.values.clone(),
                 });
@@ -292,6 +297,9 @@ impl UnitTypeDraft {
                         p.message.trim()
                     };
                     props.push(format!("message: {}", escape_yaml_str(msg)));
+                    if let Some(priority) = p.priority {
+                        props.push(format!("priority: {}", priority));
+                    }
                 } else if prefix == "pv" || prefix == "msg" {
                     let ty = if p.ty.trim().is_empty() {
                         if prefix == "pv" {

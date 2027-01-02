@@ -4274,6 +4274,7 @@ impl ModelDebuggerApp {
                                                             max: String::new(),
                                                             default_val: String::new(),
                                                             message: String::new(),
+                                                            priority: None,
                                                             action: None,
                                                             values: None,
                                                         },

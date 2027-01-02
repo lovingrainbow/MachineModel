@@ -137,6 +137,8 @@ pub struct ResolvedPin {
     pub ty: String,
     pub tag: Option<String>,
     pub message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<u8>,
     pub unit: Option<String>,
     pub min: Option<f64>,
     pub max: Option<f64>,
@@ -411,6 +413,7 @@ fn resolve_pins(
                 ty: pin.type_text(prefix).unwrap_or_default().to_owned(),
                 tag,
                 message: pin.message.clone(),
+                priority: pin.error_priority(prefix),
                 unit: pin.unit.clone(),
                 min: pin.min,
                 max: pin.max,

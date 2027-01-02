@@ -348,3 +348,90 @@ tags:
     let dumped = serde_yaml_ng::to_string(&checked.resolved).unwrap();
     assert!(dumped.contains("原點復歸"), "{dumped}");
 }
+
+#[test]
+fn resolved_pin_carries_error_priority_and_defaults_to_50() {
+    // 舊類型檔（省略 priority）：error_* 預設得 50，非 error_* 不帶 priority
+    let r_old = resolved();
+    let old_ext = r_old.alarms().find(|p| p.pin == "error_ext").unwrap();
+    assert_eq!(old_ext.priority, Some(50));
+    let old_man = r_old
+        .pins
+        .iter()
+        .find(|p| p.unit_id == "cyl1" && p.pin == "man_ext")
+        .unwrap();
+    assert_eq!(old_man.priority, None);
+
+    // 宣告 1、50、90、100 與省略時的 ResolvedPin
+    let local_type = "\
+id: alarm_ctrl
+version: 1
+title: 警報優先級測試
+ctrl:
+  man_reset: { type: bool }
+  error_min: { message: 最低, priority: 1 }
+  error_mid: { message: 一般, priority: 50 }
+  error_estop: { message: 急停, priority: 90 }
+  error_max: { message: 最高, priority: 100 }
+  error_default: { message: 省略預設 }
+";
+    let (catalog, _) = UnitCatalog::standard()
+        .with_local(&[("alarm_ctrl.yaml", local_type)])
+        .unwrap();
+    let yaml = "\
+schema_version: 2
+machine:
+  id: demo
+  plcs:
+    - { id: plc1, family: inovance_easy }
+units:
+  - id: machine
+    type: alarm_ctrl
+    type_version: 1
+    bind:
+      man_reset: plc1.M_Reset
+      error_min: plc1.M_ErrMin
+      error_mid: plc1.M_ErrMid
+      error_estop: plc1.M_ErrEstop
+      error_max: plc1.M_ErrMax
+      error_default: plc1.M_ErrDefault
+tags:
+  - { id: plc1.M_Reset, address: M100, type: bool }
+  - { id: plc1.M_ErrMin, address: M101, type: bool }
+  - { id: plc1.M_ErrMid, address: M102, type: bool }
+  - { id: plc1.M_ErrEstop, address: M103, type: bool }
+  - { id: plc1.M_ErrMax, address: M104, type: bool }
+  - { id: plc1.M_ErrDefault, address: M105, type: bool }
+";
+    let checked = machine_model::load_checked(yaml, &catalog).unwrap();
+    let prio_of = |pin: &str| {
+        checked
+            .resolved
+            .alarms()
+            .find(|p| p.pin == pin)
+            .unwrap()
+            .priority
+    };
+    assert_eq!(prio_of("error_min"), Some(1));
+    assert_eq!(prio_of("error_mid"), Some(50));
+    assert_eq!(prio_of("error_estop"), Some(90));
+    assert_eq!(prio_of("error_max"), Some(100));
+    assert_eq!(prio_of("error_default"), Some(50));
+
+    let non_error = checked
+        .resolved
+        .pins
+        .iter()
+        .find(|p| p.pin == "man_reset")
+        .unwrap();
+    assert_eq!(non_error.priority, None);
+    let dumped_yaml = serde_yaml_ng::to_string(&checked.resolved).unwrap();
+    let dumped: serde_yaml_ng::Value = serde_yaml_ng::from_str(&dumped_yaml).unwrap();
+    let pins = dumped["pins"].as_sequence().unwrap();
+    let man_yaml = pins.iter().find(|p| p["pin"] == "man_reset").unwrap();
+    assert!(man_yaml.get("priority").is_none());
+    let estop_yaml = pins.iter().find(|p| p["pin"] == "error_estop").unwrap();
+    assert_eq!(estop_yaml["priority"], 90);
+    let default_yaml = pins.iter().find(|p| p["pin"] == "error_default").unwrap();
+    assert_eq!(default_yaml["priority"], 50);
+}

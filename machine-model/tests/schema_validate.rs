@@ -169,3 +169,32 @@ fn values_is_only_for_integer_at_and_man_pins() {
         both_fail(&bad);
     }
 }
+
+#[test]
+fn error_priority_rules() {
+    both_pass(&with("  error_ext: { message: 伸出逾時 }\n"));
+    for prio in [1, 50, 90, 100] {
+        both_pass(&with(&format!(
+            "  error_ext: {{ message: 伸出逾時, priority: {prio} }}\n"
+        )));
+    }
+
+    for bad in [
+        with("  error_ext: { message: 逾時, priority: 0 }\n"),
+        with("  error_ext: { message: 逾時, priority: 101 }\n"),
+        with("  error_ext: { message: 逾時, priority: -1 }\n"),
+        with("  error_ext: { message: 逾時, priority: \"high\" }\n"),
+        with("  error_ext: { message: 逾時, priority: 1.5 }\n"),
+        with("  man_ext: { type: bool, priority: 80 }\n"),
+        with("  at_ext: { priority: 50 }\n"),
+        with("  sts_ok: { priority: 50 }\n"),
+        with("  cmd_run: { priority: 50 }\n"),
+        with("  ena_run: { priority: 50 }\n"),
+        with("  count_n: { priority: 50 }\n"),
+        with("  pv_temp: { type: int16, priority: 50 }\n"),
+        with("  msg_info: { type: 'string:16', priority: 50 }\n"),
+        with("  par_t: { type: int16, min: 0, max: 10, default: 5, priority: 50 }\n"),
+    ] {
+        both_fail(&bad);
+    }
+}

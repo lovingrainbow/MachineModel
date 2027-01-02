@@ -316,6 +316,7 @@ mod tests {
             max: String::new(),
             default_val: String::new(),
             message: String::new(),
+            priority: None,
             action: None,
             values: None,
         });
@@ -329,6 +330,7 @@ mod tests {
             max: String::new(),
             default_val: String::new(),
             message: "震動送料機卡料警報".to_string(),
+            priority: None,
             action: None,
             values: None,
         });
@@ -621,6 +623,7 @@ mod tests {
             default_val: String::new(),
             // 包含全形冒號、全形逗點、括號、空白等中文字元
             message: "異常：送料機卡料，請檢查進料通道（手動排除後復歸）".to_string(),
+            priority: None,
             action: None,
             values: None,
         });
@@ -822,5 +825,31 @@ parts: {}
         assert_eq!(roundtrip.ctrl.len(), 3);
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_type_editor_preserves_error_priority() {
+        use crate::type_editor::UnitTypeDraft;
+        let raw = "\
+id: custom_alarm_ctrl
+version: 1
+title: 警報控制器
+ctrl:
+  error_estop: { message: 急停, priority: 90 }
+  error_timeout: { message: 逾時 }
+parts: {}
+";
+        let draft = UnitTypeDraft::from_yaml_str(raw).unwrap();
+        let yaml = draft.to_yaml_string();
+        assert!(yaml.contains("priority: 90"), "{yaml}");
+        let roundtrip = UnitTypeDraft::from_yaml_str(&yaml).unwrap();
+        let estop = roundtrip.ctrl.iter().find(|p| p.suffix == "estop").unwrap();
+        assert_eq!(estop.priority, Some(90));
+        let timeout = roundtrip
+            .ctrl
+            .iter()
+            .find(|p| p.suffix == "timeout")
+            .unwrap();
+        assert_eq!(timeout.priority, None);
     }
 }

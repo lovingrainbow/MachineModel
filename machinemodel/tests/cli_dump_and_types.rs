@@ -182,3 +182,31 @@ fn dump_outputs_pin_values_when_present_and_omits_on_legacy_types() {
         stdout(&yaml_out)
     );
 }
+
+#[test]
+fn dump_outputs_error_priority_with_default_50_and_omits_on_non_error() {
+    let dir = fresh_dir("cli-dump-priority");
+    std::fs::create_dir_all(dir.join("types")).unwrap();
+    std::fs::write(
+        dir.join("types/alarm_ctrl.yaml"),
+        "id: alarm_ctrl\nversion: 1\ntitle: 警報\nctrl:\n  man_reset: { type: bool }\n  error_estop: { message: 急停, priority: 90 }\n  error_timeout: { message: 逾時 }\n",
+    )
+    .unwrap();
+    let machine_path = dir.join("machine.yaml");
+    std::fs::write(
+        &machine_path,
+        "schema_version: 2\nmachine:\n  id: demo\n  plcs:\n    - { id: plc1, family: inovance_easy }\nunits:\n  - id: machine\n    type: alarm_ctrl\n    type_version: 1\n    bind:\n      man_reset: plc1.M_Reset\n      error_estop: plc1.M_Estop\n      error_timeout: plc1.M_Timeout\ntags:\n  - { id: plc1.M_Reset, address: M100, type: bool }\n  - { id: plc1.M_Estop, address: M101, type: bool }\n  - { id: plc1.M_Timeout, address: M102, type: bool }\n",
+    )
+    .unwrap();
+
+    let json_out = run(&["dump", &machine_path.display().to_string(), "-f", "json"]);
+    assert_eq!(code(&json_out), Some(0), "{}", stderr(&json_out));
+    let v: serde_json::Value = serde_json::from_str(&stdout(&json_out)).unwrap();
+    let pins = v["pins"].as_array().unwrap();
+    let estop = pins.iter().find(|p| p["pin"] == "error_estop").unwrap();
+    assert_eq!(estop["priority"], 90);
+    let timeout = pins.iter().find(|p| p["pin"] == "error_timeout").unwrap();
+    assert_eq!(timeout["priority"], 50);
+    let man_reset = pins.iter().find(|p| p["pin"] == "man_reset").unwrap();
+    assert!(man_reset.get("priority").is_none());
+}

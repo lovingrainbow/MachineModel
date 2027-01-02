@@ -59,7 +59,7 @@ fn string_n_only() -> Value {
 }
 
 /// 每個前綴一條 schema，呼叫者以 `Prefix::ALL` 遍歷組裝。
-/// 接腳只有 `type`、`label`、`unit`（與 `man_` 的 action、`par_` 的 min／max／default、`error_` 的 message）；
+/// 接腳只有 `type`、`label`、`unit`（與 `man_` 的 action／values、`at_` 的 values、`par_` 的 min／max／default、`error_` 的 message／priority）；
 /// 其餘屬性由 `additionalProperties: false` 擋下。
 fn per_prefix(prefix: Prefix) -> Value {
     let label = serde_json::json!({ "type": "string" });
@@ -135,6 +135,7 @@ fn per_prefix(prefix: Prefix) -> Value {
             "properties": {
                 "type": { "enum": ["bool"] },
                 "message": { "type": "string", "minLength": 1 },
+                "priority": { "type": "integer", "minimum": 1, "maximum": 100 },
                 "label": label,
                 "unit": unit,
             },
