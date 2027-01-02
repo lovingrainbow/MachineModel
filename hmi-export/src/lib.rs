@@ -264,7 +264,14 @@ impl<'a> Generator<'a> {
         for unit in &self.model.units {
             let pins = self.pins(unit, &[Prefix::At, Prefix::Sts, Prefix::Count, Prefix::Pv]);
             let title = self.title(unit);
-            cards.extend(split(&unit.id, "status", &title, pins, GREEN, label));
+            cards.extend(split(
+                &unit.id,
+                "status",
+                &title,
+                pins,
+                LampKind::Indicator,
+                label,
+            ));
         }
         cards
     }
@@ -274,9 +281,14 @@ impl<'a> Generator<'a> {
         for unit in &self.model.units {
             let pins = self.pins(unit, &[Prefix::Error]);
             let title = self.title(unit);
-            cards.extend(split(&unit.id, "alarms", &title, pins, RED, |p, t| {
-                p.message.as_deref().unwrap_or_else(|| label(p, t))
-            }));
+            cards.extend(split(
+                &unit.id,
+                "alarms",
+                &title,
+                pins,
+                LampKind::Alarm,
+                |p, t| p.message.as_deref().unwrap_or_else(|| label(p, t)),
+            ));
         }
         cards
     }
@@ -286,7 +298,14 @@ impl<'a> Generator<'a> {
         for unit in &self.model.units {
             let pins = self.pins(unit, &[Prefix::Par]);
             let title = self.title(unit);
-            cards.extend(split(&unit.id, "parameters", &title, pins, GREEN, label));
+            cards.extend(split(
+                &unit.id,
+                "parameters",
+                &title,
+                pins,
+                LampKind::Indicator,
+                label,
+            ));
         }
         cards
     }
@@ -319,7 +338,7 @@ impl<'a> Generator<'a> {
                     &format!("{}_{kind}", unit.id),
                     &format!("{title} {name}"),
                     rows,
-                    GREEN,
+                    LampKind::Indicator,
                 ));
             }
         }
@@ -365,12 +384,19 @@ fn label<'a>(pin: &'a ResolvedPin, tag: &'a ResolvedTag) -> &'a str {
     tag.label.as_deref().unwrap_or(&pin.label)
 }
 
+/// 指示燈用途：區分一般狀態與進 HMI 警報中心的布林警報。
+#[derive(Clone, Copy)]
+enum LampKind {
+    Indicator,
+    Alarm,
+}
+
 fn split<'a>(
     unit: &str,
     kind: &str,
     title: &str,
     pins: Vec<Bound<'a>>,
-    on: &str,
+    lamp_kind: LampKind,
     name: impl Fn(&'a ResolvedPin, &'a ResolvedTag) -> &'a str,
 ) -> Vec<Value> {
     let rows = pins
@@ -380,7 +406,7 @@ fn split<'a>(
             (name(p, t).to_owned(), t, unit)
         })
         .collect();
-    rows_to_cards(&format!("{unit}_{kind}"), title, rows, on)
+    rows_to_cards(&format!("{unit}_{kind}"), title, rows, lamp_kind)
 }
 
 /// bool 放指示燈卡，其餘純量放數值卡；陣列沒有對應卡片，略過。
@@ -388,15 +414,25 @@ fn rows_to_cards(
     id: &str,
     title: &str,
     rows: Vec<(String, &ResolvedTag, Option<&str>)>,
-    on: &str,
+    kind: LampKind,
 ) -> Vec<Value> {
+    let (on, is_alarm) = match kind {
+        LampKind::Indicator => (GREEN, false),
+        LampKind::Alarm => (RED, true),
+    };
     let (mut lamps, mut metrics) = (Vec::new(), Vec::new());
     for (label, tag, unit) in rows {
         match scalar(tag) {
             None => {}
-            Some(ScalarType::Bool) => lamps.push(json!({
-                "label": label, "tag": tag.id, "active_color": on, "inactive_color": GREY,
-            })),
+            Some(ScalarType::Bool) => {
+                let mut item = json!({
+                    "label": label, "tag": tag.id, "active_color": on, "inactive_color": GREY,
+                });
+                if is_alarm {
+                    item["is_alarm"] = json!(true);
+                }
+                lamps.push(item);
+            }
             Some(ty) => {
                 let float = matches!(ty, ScalarType::Float32 | ScalarType::Float64);
                 metrics.push(json!({

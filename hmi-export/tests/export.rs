@@ -125,3 +125,48 @@ fn output_is_deterministic() {
     let s = signoff(&read("hmi/signoff.yaml"));
     assert_eq!(run(&s, true).files, run(&s, true).files);
 }
+
+fn has_key(value: &Value, key: &str) -> bool {
+    match value {
+        Value::Mapping(m) => m
+            .iter()
+            .any(|(k, v)| k.as_str() == Some(key) || has_key(v, key)),
+        Value::Sequence(s) => s.iter().any(|v| has_key(v, key)),
+        _ => false,
+    }
+}
+
+#[test]
+fn only_alarm_status_items_have_is_alarm_true() {
+    let out = run(&signoff(&read("hmi/signoff.yaml")), true);
+    let mut alarm_items = 0usize;
+    let mut other_lamp_items = 0usize;
+
+    for (name, text) in out.files.iter().filter(|(n, _)| n.contains("/views/")) {
+        let view: Value = serde_yaml_ng::from_str(text).expect("YAML");
+        let cards = view["cards"].as_sequence().expect("cards");
+        if name == "config/views/alarms.yaml" {
+            for card in cards {
+                assert_eq!(card["type"].as_str(), Some("status_group"), "{name}");
+                for item in card["items"].as_sequence().expect("items") {
+                    assert_eq!(
+                        item.get("is_alarm"),
+                        Some(&Value::Bool(true)),
+                        "警報頁項目缺少 is_alarm: true：{item:?}"
+                    );
+                    alarm_items += 1;
+                }
+            }
+        } else {
+            assert!(!has_key(&view, "is_alarm"), "{name} 不應出現 is_alarm");
+            for card in cards {
+                if card["type"].as_str() == Some("status_group") {
+                    other_lamp_items += card["items"].as_sequence().expect("items").len();
+                }
+            }
+        }
+    }
+
+    assert!(alarm_items > 0, "警報頁應至少有一個布林警報項目");
+    assert!(other_lamp_items > 0, "其他頁應至少有一個非警報指示燈項目");
+}
