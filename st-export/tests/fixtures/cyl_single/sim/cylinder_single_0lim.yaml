@@ -1,0 +1,5 @@
+# 無感測器，沒有 field.in 可由模擬器驅動，僅宣告空轉換清單；兩端皆由 ST 以時間估算。
+type: cylinder_single_0lim
+type_version: 1
+initial: {}
+transitions: []

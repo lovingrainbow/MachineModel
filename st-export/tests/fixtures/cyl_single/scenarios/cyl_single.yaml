@@ -1,0 +1,222 @@
+# 四種單動氣缸驗證情境（草稿）。
+scenarios:
+  - name: 啟動後循環停止，四缸完成一次循環
+    steps:
+      - set:
+          plc1.X_EstopOk: true
+          plc1.M_Reset: false
+          plc1.M_Start: false
+          plc1.M_Stop: false
+          plc1.M_CycleStop: false
+          plc1.M_Pause: false
+          plc1.M_Home: false
+          plc1.M_Manual: false
+          plc1.M_Cyl2ManOn: false
+          plc1.M_Cyl2ManOff: false
+          plc1.M_CylOnManOn: false
+          plc1.M_CylOnManOff: false
+          plc1.M_CylOffManOn: false
+          plc1.M_CylOffManOff: false
+          plc1.M_Cyl0ManOn: false
+          plc1.M_Cyl0ManOff: false
+          plc1.D_Cyl2OnTime: 3000
+          plc1.D_Cyl2OffTime: 3000
+          plc1.D_CylOnOnTime: 3000
+          plc1.D_CylOnOffTime: 1000
+          plc1.D_CylOffOnTime: 1000
+          plc1.D_CylOffOffTime: 3000
+          plc1.D_Cyl0OnTime: 1000
+          plc1.D_Cyl0OffTime: 1000
+      - delay_ms: 100
+      - set: { plc1.M_Reset: true }
+      - until: { plc1.M_EstopAlarm: false, plc1.M_StationFault: false, plc1.D_State: 0 }
+        timeout_ms: 1000
+      - set: { plc1.M_Reset: false }
+      - until: { plc1.M_StationAtHome: true }
+        timeout_ms: 1500
+      - expect: { plc1.D_DoneCount: 0, plc1.Y_Cyl2Valve: false, plc1.Y_CylOnValve: false, plc1.Y_CylOffValve: false, plc1.Y_Cyl0Valve: false }
+      - set: { plc1.M_Start: true }
+      - until:
+          plc1.D_State: 2
+          plc1.Y_Cyl2Valve: true
+          plc1.Y_CylOnValve: true
+          plc1.Y_CylOffValve: true
+          plc1.Y_Cyl0Valve: true
+        timeout_ms: 1000
+      - set: { plc1.M_Start: false, plc1.M_CycleStop: true }
+      - until: { plc1.M_CycleStopping: true }
+        timeout_ms: 1000
+      - set: { plc1.M_CycleStop: false }
+      - until:
+          plc1.M_Cyl2AtOn: true
+          plc1.M_CylOnAtOn: true
+          plc1.M_CylOffAtOn: true
+          plc1.M_Cyl0AtOn: true
+        timeout_ms: 2000
+      - until: { plc1.D_DoneCount: 1, plc1.M_StationRunning: false, plc1.D_State: 0 }
+        timeout_ms: 3000
+      - expect:
+          plc1.Y_Cyl2Valve: false
+          plc1.Y_CylOnValve: false
+          plc1.Y_CylOffValve: false
+          plc1.Y_Cyl0Valve: false
+          plc1.M_StationAtHome: true
+  - name: 動作中立即停止，不關閉閥且做到位後停止
+    steps:
+      - set:
+          plc1.X_EstopOk: true
+          plc1.M_Reset: false
+          plc1.M_Start: false
+          plc1.M_Stop: false
+          plc1.M_CycleStop: false
+          plc1.M_Home: false
+          plc1.M_Manual: false
+          plc1.D_Cyl2OnTime: 3000
+          plc1.D_Cyl2OffTime: 3000
+          plc1.D_CylOnOnTime: 3000
+          plc1.D_CylOnOffTime: 1000
+          plc1.D_CylOffOnTime: 1000
+          plc1.D_CylOffOffTime: 3000
+          plc1.D_Cyl0OnTime: 1000
+          plc1.D_Cyl0OffTime: 1000
+      - delay_ms: 100
+      - set: { plc1.M_Reset: true }
+      - until: { plc1.M_EstopAlarm: false, plc1.M_StationFault: false, plc1.D_State: 0 }
+        timeout_ms: 1000
+      - set: { plc1.M_Reset: false }
+      - until: { plc1.M_StationAtHome: true }
+        timeout_ms: 1500
+      - set: { plc1.M_Start: true }
+      - until: { plc1.D_State: 2, plc1.Y_Cyl2Valve: true }
+        timeout_ms: 1000
+      - set: { plc1.M_Start: false }
+      - delay_ms: 300
+      - set: { plc1.M_Stop: true }
+      - until: { plc1.D_State: 0, plc1.M_StationRunning: false }
+        timeout_ms: 500
+      - set: { plc1.M_Stop: false }
+      # 單動閥立即停止不關閉閥，讓進行中的動作到位。
+      - expect:
+          plc1.Y_Cyl2Valve: true
+          plc1.Y_CylOnValve: true
+          plc1.Y_CylOffValve: true
+          plc1.Y_Cyl0Valve: true
+      - until:
+          plc1.M_Cyl2AtOn: true
+          plc1.M_CylOnAtOn: true
+          plc1.M_CylOffAtOn: true
+          plc1.M_Cyl0AtOn: true
+        timeout_ms: 2000
+      - delay_ms: 500
+      # 到位後停在 ON 端，不自動退回、不接受後續啟動。
+      - expect:
+          plc1.D_State: 0
+          plc1.D_DoneCount: 1
+          plc1.M_StationAtHome: false
+          plc1.Y_Cyl2Valve: true
+          plc1.Y_CylOnValve: true
+          plc1.Y_CylOffValve: true
+          plc1.Y_Cyl0Valve: true
+      - set: { plc1.M_Start: true }
+      - delay_ms: 300
+      - expect: { plc1.D_State: 0, plc1.D_DoneCount: 1 }
+      - set: { plc1.M_Start: false, plc1.M_Home: true }
+      - until: { plc1.D_State: 1 }
+        timeout_ms: 1000
+      - set: { plc1.M_Home: false }
+      - until: { plc1.M_StationAtHome: true, plc1.D_State: 0 }
+        timeout_ms: 2500
+  - name: 雙極限與單極限逾時警報，復歸不切換閥
+    steps:
+      - set:
+          plc1.X_EstopOk: true
+          plc1.M_Reset: false
+          plc1.M_Start: false
+          plc1.M_Home: false
+          plc1.M_Manual: false
+          plc1.D_Cyl2OnTime: 1500
+          plc1.D_Cyl2OffTime: 1500
+          plc1.D_CylOnOnTime: 1500
+          plc1.D_CylOnOffTime: 500
+          plc1.D_CylOffOnTime: 500
+          plc1.D_CylOffOffTime: 1500
+          plc1.D_Cyl0OnTime: 500
+          plc1.D_Cyl0OffTime: 500
+      - delay_ms: 100
+      - set: { plc1.M_Reset: true }
+      - until: { plc1.M_EstopAlarm: false, plc1.M_StationFault: false, plc1.D_State: 0 }
+        timeout_ms: 1000
+      - set: { plc1.M_Reset: false }
+      - until: { plc1.M_StationAtHome: true }
+        timeout_ms: 1000
+      - force: { unit: cyl_on, pin: lim_on, value: false }
+      - set: { plc1.M_Start: true }
+      - until: { plc1.D_State: 2 }
+        timeout_ms: 1000
+      - set: { plc1.M_Start: false }
+      - until: { plc1.M_CylOnErrOn: true, plc1.M_StationFault: true, plc1.D_State: 4 }
+        timeout_ms: 3000
+      # 警報發生與異常復歸皆不可自行切換閥。
+      - expect: { plc1.Y_CylOnValve: true }
+      - unforce: { unit: cyl_on, pin: lim_on }
+      - set: { plc1.M_Reset: true }
+      - until: { plc1.M_CylOnErrOn: false, plc1.M_StationFault: false, plc1.D_State: 0 }
+        timeout_ms: 1000
+      - set: { plc1.M_Reset: false }
+      - expect: { plc1.Y_CylOnValve: true }
+      - force: { unit: cyl_off, pin: lim_off, value: false }
+      - set: { plc1.M_Home: true }
+      - until: { plc1.D_State: 1 }
+        timeout_ms: 1000
+      - set: { plc1.M_Home: false }
+      - until: { plc1.M_CylOffErrOff: true, plc1.M_StationFault: true, plc1.D_State: 4 }
+        timeout_ms: 3000
+      - expect: { plc1.Y_CylOffValve: false }
+      - unforce: { unit: cyl_off, pin: lim_off }
+      - set: { plc1.M_Reset: true }
+      - until: { plc1.M_CylOffErrOff: false, plc1.M_StationFault: false, plc1.D_State: 0 }
+        timeout_ms: 1000
+      - set: { plc1.M_Reset: false }
+      - set: { plc1.M_Home: true }
+      - until: { plc1.M_StationAtHome: true, plc1.D_State: 0 }
+        timeout_ms: 2500
+      - set: { plc1.M_Home: false }
+  - name: 手動點動按一下保持並兩端到位
+    steps:
+      - set:
+          plc1.X_EstopOk: true
+          plc1.M_Reset: false
+          plc1.M_Start: false
+          plc1.M_Home: false
+          plc1.M_Manual: false
+          plc1.D_Cyl2OnTime: 3000
+          plc1.D_Cyl2OffTime: 3000
+          plc1.D_Cyl0OnTime: 500
+          plc1.D_Cyl0OffTime: 500
+      - delay_ms: 100
+      - set: { plc1.M_Reset: true }
+      - until: { plc1.M_EstopAlarm: false, plc1.M_StationFault: false, plc1.D_State: 0 }
+        timeout_ms: 1000
+      - set: { plc1.M_Reset: false }
+      - until: { plc1.M_StationAtHome: true }
+        timeout_ms: 1000
+      - set: { plc1.M_Manual: true }
+      - until: { plc1.D_State: 5, plc1.M_CommOk: true }
+        timeout_ms: 1000
+      # pulse：按下後放開仍保持輸出，直到另一端命令。
+      - set: { plc1.M_Cyl2ManOn: true, plc1.M_Cyl0ManOn: true }
+      - delay_ms: 100
+      - set: { plc1.M_Cyl2ManOn: false, plc1.M_Cyl0ManOn: false }
+      - expect: { plc1.Y_Cyl2Valve: true, plc1.Y_Cyl0Valve: true }
+      - until: { plc1.M_Cyl2AtOn: true, plc1.M_Cyl0AtOn: true }
+        timeout_ms: 2000
+      - expect: { plc1.Y_Cyl2Valve: true, plc1.Y_Cyl0Valve: true }
+      - set: { plc1.M_Cyl2ManOff: true, plc1.M_Cyl0ManOff: true }
+      - delay_ms: 100
+      - set: { plc1.M_Cyl2ManOff: false, plc1.M_Cyl0ManOff: false }
+      - expect: { plc1.Y_Cyl2Valve: false, plc1.Y_Cyl0Valve: false }
+      - until: { plc1.M_Cyl2AtOff: true, plc1.M_Cyl0AtOff: true }
+        timeout_ms: 2000
+      - set: { plc1.M_Manual: false }
+      - until: { plc1.D_State: 0 }
+        timeout_ms: 1000

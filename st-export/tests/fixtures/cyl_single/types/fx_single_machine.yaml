@@ -1,0 +1,31 @@
+# 行為驗證用夾具類型，不是標準類型。簡化版機台框架（狀態表見 docs/machine-framework.md）。
+id: fx_single_machine
+version: 1
+title: 夾具：單動氣缸驗證機台根
+field:
+  in:
+    estop_ok: { type: bool }
+ctrl:
+  man_start: { label: 啟動, action: pulse }
+  man_stop: { label: 立即停止, action: pulse }
+  man_cycle_stop: { label: 循環停止, action: pulse }
+  man_pause: { label: 暫停, action: pulse }
+  man_home: { label: 原點復歸, action: pulse }
+  man_reset: { label: 異常復歸, action: pulse }
+  man_manual: { label: 手動模式, action: latch }
+  man_heartbeat: { label: 通訊心跳, action: heartbeat }
+  at_comm_ok: {}
+  at_state:
+    type: int16
+    values:
+      0: 停止
+      1: 原點復歸
+      2: 自動
+      3: 暫停
+      4: 異常
+      5: 手動
+  at_running: {}
+  at_stopping: {}
+  error_estop: { message: 緊急停止, priority: 90 }
+parts:
+  stn: fx_single_station

@@ -1,0 +1,24 @@
+# 行為驗證用夾具草稿，不是標準類型。
+id: cylinder_single_lim_on
+version: 1
+title: 單動氣缸（ON 端極限，OFF 端時間，草稿）
+field:
+  in:
+    lim_on: { type: bool }
+  out:
+    valve: { type: bool }
+ctrl:
+  cmd_on: {}
+  cmd_off: {}
+  cmd_reset: {}
+  ena_on: {}
+  ena_off: {}
+  ena_man: {}
+  man_on: { label: 閥ON端, action: pulse }
+  man_off: { label: 閥OFF端, action: pulse }
+  at_on: {}
+  at_off: {}
+  par_on_time: { type: int16, unit: ms, min: 0, max: 30000, default: 3000 }
+  par_off_time: { type: int16, unit: ms, min: 0, max: 30000, default: 1000 }
+  error_on: { message: ON 端逾時 }
+parts: {}

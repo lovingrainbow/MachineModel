@@ -1,0 +1,22 @@
+# 行為驗證用夾具草稿，不是標準類型。
+# 無感測器，兩端皆以時間估算到位；沒有警報，無法偵測卡住。
+id: cylinder_single_0lim
+version: 1
+title: 單動氣缸（無感測器，兩端用時間，無法偵測卡住，草稿）
+field:
+  in: {}
+  out:
+    valve: { type: bool }
+ctrl:
+  cmd_on: {}
+  cmd_off: {}
+  ena_on: {}
+  ena_off: {}
+  ena_man: {}
+  man_on: { label: 閥ON端, action: pulse }
+  man_off: { label: 閥OFF端, action: pulse }
+  at_on: {}
+  at_off: {}
+  par_on_time: { type: int16, unit: ms, min: 0, max: 30000, default: 1000 }
+  par_off_time: { type: int16, unit: ms, min: 0, max: 30000, default: 1000 }
+parts: {}

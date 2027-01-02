@@ -1,0 +1,13 @@
+# 夾具的模擬行為，不代表任何實際氣缸。只有 OFF 端感測器；ON 端由 ST 以時間估算。
+type: cylinder_single_lim_off
+type_version: 1
+initial:
+  lim_off: true
+transitions:
+  - when: { valve: true }
+    immediately: { lim_off: false }
+    after_ms: 1000
+    set: { lim_off: false }
+  - when: { valve: false }
+    after_ms: 1000
+    set: { lim_off: true }

@@ -1,0 +1,146 @@
+# 行為驗證用夾具機台（不是標準類型，示範四種單動氣缸；實際方向由 Tag label 提供）。
+schema_version: 2
+machine:
+  id: fx_cyl_single_station
+  title: 夾具：單動氣缸驗證站
+  plcs:
+    - { id: plc1, family: inovance_easy_tcp }
+units:
+  - id: machine
+    type: fx_single_machine
+    type_version: 1
+    bind:
+      estop_ok: plc1.X_EstopOk
+      man_start: plc1.M_Start
+      man_stop: plc1.M_Stop
+      man_cycle_stop: plc1.M_CycleStop
+      man_pause: plc1.M_Pause
+      man_home: plc1.M_Home
+      man_reset: plc1.M_Reset
+      man_manual: plc1.M_Manual
+      man_heartbeat: plc1.M_Heartbeat
+      at_comm_ok: plc1.M_CommOk
+      at_state: plc1.D_State
+      at_running: plc1.M_MachineRunning
+      at_stopping: plc1.M_CycleStopping
+      error_estop: plc1.M_EstopAlarm
+      stn: st1
+  - id: st1
+    type: fx_single_station
+    type_version: 1
+    bind:
+      at_running: plc1.M_StationRunning
+      at_home: plc1.M_StationAtHome
+      count_done: plc1.D_DoneCount
+      error_fault: plc1.M_StationFault
+      cyl_2lim: cyl_2lim
+      cyl_on: cyl_on
+      cyl_off: cyl_off
+      cyl_0lim: cyl_0lim
+  - id: cyl_2lim
+    type: cylinder_single_2lim
+    type_version: 1
+    bind:
+      lim_on: plc1.X_Cyl2OnLs
+      lim_off: plc1.X_Cyl2OffLs
+      valve: plc1.Y_Cyl2Valve
+      man_on: plc1.M_Cyl2ManOn
+      man_off: plc1.M_Cyl2ManOff
+      at_on: plc1.M_Cyl2AtOn
+      at_off: plc1.M_Cyl2AtOff
+      par_on_time: plc1.D_Cyl2OnTime
+      par_off_time: plc1.D_Cyl2OffTime
+      error_on: plc1.M_Cyl2ErrOn
+      error_off: plc1.M_Cyl2ErrOff
+  - id: cyl_on
+    type: cylinder_single_lim_on
+    type_version: 1
+    bind:
+      lim_on: plc1.X_CylOnLs
+      valve: plc1.Y_CylOnValve
+      man_on: plc1.M_CylOnManOn
+      man_off: plc1.M_CylOnManOff
+      at_on: plc1.M_CylOnAtOn
+      at_off: plc1.M_CylOnAtOff
+      par_on_time: plc1.D_CylOnOnTime
+      par_off_time: plc1.D_CylOnOffTime
+      error_on: plc1.M_CylOnErrOn
+  - id: cyl_off
+    type: cylinder_single_lim_off
+    type_version: 1
+    bind:
+      lim_off: plc1.X_CylOffLs
+      valve: plc1.Y_CylOffValve
+      man_on: plc1.M_CylOffManOn
+      man_off: plc1.M_CylOffManOff
+      at_on: plc1.M_CylOffAtOn
+      at_off: plc1.M_CylOffAtOff
+      par_on_time: plc1.D_CylOffOnTime
+      par_off_time: plc1.D_CylOffOffTime
+      error_off: plc1.M_CylOffErrOff
+  - id: cyl_0lim
+    type: cylinder_single_0lim
+    type_version: 1
+    bind:
+      valve: plc1.Y_Cyl0Valve
+      man_on: plc1.M_Cyl0ManOn
+      man_off: plc1.M_Cyl0ManOff
+      at_on: plc1.M_Cyl0AtOn
+      at_off: plc1.M_Cyl0AtOff
+      par_on_time: plc1.D_Cyl0OnTime
+      par_off_time: plc1.D_Cyl0OffTime
+tags:
+  - { id: plc1.X_EstopOk, address: X0, type: bool, label: 緊急停止迴路正常 }
+  - { id: plc1.X_Cyl2OnLs, address: X1, type: bool, label: 雙極限氣缸伸出極限 }
+  - { id: plc1.X_Cyl2OffLs, address: X2, type: bool, label: 雙極限氣缸縮回極限 }
+  - { id: plc1.X_CylOnLs, address: X3, type: bool, label: ON極限氣缸夾緊極限 }
+  - { id: plc1.X_CylOffLs, address: X4, type: bool, label: OFF極限氣缸伸出極限 }
+  - { id: plc1.Y_Cyl2Valve, address: Y0, type: bool, label: 雙極限單動閥（ON=伸出） }
+  - { id: plc1.Y_CylOnValve, address: Y1, type: bool, label: ON極限單動閥（ON=夾緊） }
+  - { id: plc1.Y_CylOffValve, address: Y2, type: bool, label: OFF極限單動閥（ON=縮回） }
+  - { id: plc1.Y_Cyl0Valve, address: Y3, type: bool, label: 無極限單動閥（ON=推進） }
+  - { id: plc1.M_Reset, address: M0, type: bool, label: 異常復歸 }
+  - { id: plc1.M_MachineRunning, address: M1, type: bool, label: 機台運轉中 }
+  - { id: plc1.M_EstopAlarm, address: M2, type: bool, label: 緊急停止警報 }
+  - { id: plc1.M_Pause, address: M3, type: bool, label: 暫停 }
+  - { id: plc1.M_Home, address: M4, type: bool, label: 原點復歸 }
+  - { id: plc1.M_Manual, address: M5, type: bool, label: 手動模式 }
+  - { id: plc1.M_CycleStop, address: M6, type: bool, label: 循環停止 }
+  - { id: plc1.M_CycleStopping, address: M7, type: bool, label: 循環停止中 }
+  - { id: plc1.M_Heartbeat, address: M8, type: bool, label: 通訊心跳 }
+  - { id: plc1.M_CommOk, address: M9, type: bool, label: 上位通訊正常 }
+  - { id: plc1.M_Start, address: M10, type: bool, label: 啟動 }
+  - { id: plc1.M_Stop, address: M11, type: bool, label: 立即停止 }
+  - { id: plc1.M_StationRunning, address: M12, type: bool, label: 站運轉中 }
+  - { id: plc1.M_StationFault, address: M13, type: bool, label: 站異常 }
+  - { id: plc1.M_StationAtHome, address: M14, type: bool, label: 站在原點 }
+  - { id: plc1.M_Cyl2ManOn, address: M20, type: bool, label: 雙極限氣缸伸出 }
+  - { id: plc1.M_Cyl2ManOff, address: M21, type: bool, label: 雙極限氣缸縮回 }
+  - { id: plc1.M_Cyl2AtOn, address: M22, type: bool, label: 雙極限氣缸已伸出 }
+  - { id: plc1.M_Cyl2AtOff, address: M23, type: bool, label: 雙極限氣缸已縮回 }
+  - { id: plc1.M_Cyl2ErrOn, address: M24, type: bool, label: 雙極限氣缸伸出逾時 }
+  - { id: plc1.M_Cyl2ErrOff, address: M25, type: bool, label: 雙極限氣缸縮回逾時 }
+  - { id: plc1.M_CylOnManOn, address: M30, type: bool, label: ON極限氣缸夾緊 }
+  - { id: plc1.M_CylOnManOff, address: M31, type: bool, label: ON極限氣缸鬆開 }
+  - { id: plc1.M_CylOnAtOn, address: M32, type: bool, label: ON極限氣缸已夾緊 }
+  - { id: plc1.M_CylOnAtOff, address: M33, type: bool, label: ON極限氣缸已鬆開 }
+  - { id: plc1.M_CylOnErrOn, address: M34, type: bool, label: ON極限氣缸夾緊逾時 }
+  - { id: plc1.M_CylOffManOn, address: M40, type: bool, label: OFF極限氣缸縮回 }
+  - { id: plc1.M_CylOffManOff, address: M41, type: bool, label: OFF極限氣缸伸出 }
+  - { id: plc1.M_CylOffAtOn, address: M42, type: bool, label: OFF極限氣缸已縮回 }
+  - { id: plc1.M_CylOffAtOff, address: M43, type: bool, label: OFF極限氣缸已伸出 }
+  - { id: plc1.M_CylOffErrOff, address: M44, type: bool, label: OFF極限氣缸伸出逾時 }
+  - { id: plc1.M_Cyl0ManOn, address: M50, type: bool, label: 無極限氣缸推進 }
+  - { id: plc1.M_Cyl0ManOff, address: M51, type: bool, label: 無極限氣缸退回 }
+  - { id: plc1.M_Cyl0AtOn, address: M52, type: bool, label: 無極限氣缸已推進 }
+  - { id: plc1.M_Cyl0AtOff, address: M53, type: bool, label: 無極限氣缸已退回 }
+  - { id: plc1.D_DoneCount, address: D0, type: int32, label: 完成次數 }
+  - { id: plc1.D_State, address: D2, type: int16, label: 機台狀態 }
+  - { id: plc1.D_Cyl2OnTime, address: D10, type: int16, label: 雙極限伸出逾時, unit: ms, min: 0, max: 30000, default: 3000 }
+  - { id: plc1.D_Cyl2OffTime, address: D11, type: int16, label: 雙極限縮回逾時, unit: ms, min: 0, max: 30000, default: 3000 }
+  - { id: plc1.D_CylOnOnTime, address: D12, type: int16, label: ON極限夾緊逾時, unit: ms, min: 0, max: 30000, default: 3000 }
+  - { id: plc1.D_CylOnOffTime, address: D13, type: int16, label: ON極限鬆開時間, unit: ms, min: 0, max: 30000, default: 1000 }
+  - { id: plc1.D_CylOffOnTime, address: D14, type: int16, label: OFF極限縮回時間, unit: ms, min: 0, max: 30000, default: 1000 }
+  - { id: plc1.D_CylOffOffTime, address: D15, type: int16, label: OFF極限伸出逾時, unit: ms, min: 0, max: 30000, default: 3000 }
+  - { id: plc1.D_Cyl0OnTime, address: D16, type: int16, label: 無極限推進時間, unit: ms, min: 0, max: 30000, default: 1000 }
+  - { id: plc1.D_Cyl0OffTime, address: D17, type: int16, label: 無極限退回時間, unit: ms, min: 0, max: 30000, default: 1000 }

@@ -1,0 +1,14 @@
+# 夾具的模擬行為，不代表任何實際氣缸。動作時間由 after_ms 設定；1000 ms 為暫用值。
+type: cylinder_single_2lim
+type_version: 1
+initial:
+  lim_off: true
+transitions:
+  - when: { valve: true }
+    immediately: { lim_off: false }
+    after_ms: 1000
+    set: { lim_on: true }
+  - when: { valve: false }
+    immediately: { lim_on: false }
+    after_ms: 1000
+    set: { lim_off: true }

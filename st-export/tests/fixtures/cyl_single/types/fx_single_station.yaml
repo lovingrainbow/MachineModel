@@ -1,0 +1,20 @@
+# 行為驗證用夾具類型，不是標準類型。
+id: fx_single_station
+version: 1
+title: 夾具：四種單動氣缸驗證站
+ctrl:
+  cmd_start: {}
+  cmd_home: {}
+  cmd_hold: {}
+  cmd_reset: {}
+  ena_run: {}
+  ena_man: {}
+  at_running: {}
+  at_home: {}
+  count_done: {}
+  error_fault: { message: 站內單動氣缸異常 }
+parts:
+  cyl_2lim: cylinder_single_2lim
+  cyl_on: cylinder_single_lim_on
+  cyl_off: cylinder_single_lim_off
+  cyl_0lim: cylinder_single_0lim
