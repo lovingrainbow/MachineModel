@@ -1,16 +1,18 @@
 # PLCDriver 非 MBAP 家族單筆寫入報文缺口盤點與修復規劃
 
 > 盤點日期：2027-01-02  
-> 盤點對象：`D:\Source\PLCDriver\crates\mm-drivers\src\lib.rs`（`DriverKind` 共 70 個變體）  
+> 盤點對象：`D:\Source\PLCDriver\crates\mm-drivers\src\lib.rs`（`DriverKind` 共 77 個變體）  
 > 核心問題：`build_protocol_frame(kind, station, address, length, is_write)` 簽章**沒有 `payload: &[u8]`**，所有未走 `is_mbap_write_kind` 或 `rtu_write_frame` 的寫入都只帶長度／空資料，**不會把寫入值送出**。
 
-## 1. 總覽分類（70 個 `DriverKind`）
+## 1. 總覽分類（77 個 `DriverKind`：14＋2＋21＋1＋39＝77）
 
 | 類別 | 數量 | 狀態 | 變體 |
 |---|---|---|---|
 | MBAP 寫入路徑（`is_mbap_write_kind`） | 14 | 已帶值（含第一批 5 個，2027-01-02 修復，mock TCP 通過、未實機） | `ModbusTcp`、`ModbusUdp`、`InovanceEasyTcp`、`InovanceH3uTcp`、`InovanceH5uTcp`、`InovanceAmTcp`、`DeltaDvpTcp`、`DeltaAsTcp`、`DeltaSerialAsciiTcp`、`XinjeTcp`、`XinjeInternalNet`、`XinjeSerialTcp`、`RobotEstunTcp`、`OpenplcTcp` |
 | RTU 寫入路徑（`rtu_write_frame`） | 2 | 已修復（`9752910`，pty 測試通過，未實機） | `ModbusRtuOverTcp`、`InovanceEasySerial` |
-| 其他非 MBAP 寫入（落入 `build_protocol_frame`） | 38 | **缺值欄位** | 見第三批（第二批 16 個變體已補 `build_protocol_write_frame`） |
+| 第二批：高頻工業 PLC 專有協定 | 21 | **已由 `mm-113` 撤回**（原 `136a3f4` 之 `build_protocol_write_frame` 封包有誤，仍缺正確寫入組包） | 見第二批清單（共 21 個變體） |
+| 獨立項目：Modbus ASCII Over TCP | 1 | **缺值欄位**（待實作 LRC + ASCII 寫入組包） | `ModbusAsciiOverTcp` |
+| 第三批：EtherNet/IP / CIP 與其他預設 fallback 變體（含 `Simulator`） | 39 | **缺值欄位**（落入 `build_protocol_frame` CIP fallback；其中 `Simulator` 為模擬器） | 見第三批清單（共 39 個變體，含 `Simulator`） |
 
 ## 2. 分批修復規劃（依協定風險與現場常用度排序）
 
@@ -18,11 +20,10 @@
 - `ModbusUdp`、`DeltaSerialAsciiTcp`、`XinjeInternalNet`、`XinjeSerialTcp`、`RobotEstunTcp`
 - 已納入 `is_mbap_write_kind`，並補齊回歸測試 `crates/mm-drivers/tests/mbap_write_batch1.rs`（`mbap_write_batch1` 3/3、`modbus_fixes` 6/6、`serial_rtu` 11/11 通過；僅 mock Modbus TCP 驗證，未實機）。
 
-### 第二批：高頻工業 PLC 專有協定（**已完成 16 個變體的封包組裝，2027-01-02**）
-- 已新增 `build_protocol_write_frame(...) -> Option<Vec<u8>>` 並接進 `write_single`，涵蓋：
-  `MelsecMcBinary`、`KeyenceMcBinary`、`PanasonicMcBinary`、`MelsecMcRBinary`、`MelsecMcAscii`、`KeyenceMcAscii`、`SiemensS7_1200/1500/300/400/200Smart/200`、`OmronFinsTcp/Udp`、`KeyenceNanoTcp`、`FatekProgramTcp`、`PanasonicMewtocolTcp`（修正原本誤送 `#RDD` → `#WDD`）、`LSisFastEnet/CnetTcp`、`YokogawaLinkTcp`、`BeckhoffAds`。
-- 單元測試 `crates/mm-drivers/tests/batch2_write_frames.rs` 6/6 通過（僅封包內容驗證，未實機）。
-- 待續：`ModbusAsciiOverTcp`（LRC + ASCII 寫入組包）與實機／mock server 雙向驗證。
+### 第二批：高頻工業 PLC 專有協定（21 個變體；**封包實作已由 `mm-113` 撤回**）
+- 原 `136a3f4` 曾新增 `build_protocol_write_frame(...) -> Option<Vec<u8>>` 並接進 `write_single`，涵蓋以下 21 個變體（先前文件誤計為 16 個）：
+  `MelsecMcBinary`、`KeyenceMcBinary`、`PanasonicMcBinary`、`MelsecMcRBinary`、`MelsecMcAscii`、`KeyenceMcAscii`、`SiemensS7_1200/1500/300/400/200Smart/200`、`OmronFinsTcp/Udp`、`KeyenceNanoTcp`、`FatekProgramTcp`、`PanasonicMewtocolTcp`、`LSisFastEnet/CnetTcp`、`YokogawaLinkTcp`、`BeckhoffAds`。
+- **狀態更正**：因該批封包組裝內容有誤，相關實作與測試已由 `mm-113` 撤回；以下 10 類共 21 個變體目前仍待逐一對照官方協定手冊重新實作與雙向驗證（mock server／實機）。
 1. **Mitsubishi / Keyence / Panasonic MC Binary**（4）：`MelsecMcBinary`、`MelsecMcRBinary`、`KeyenceMcBinary`、`PanasonicMcBinary`
    - 需補齊 MC 3E Binary 寫入資料段與總長度欄位（`0x01 0x14`）。
 2. **Mitsubishi / Keyence MC ASCII**（2）：`MelsecMcAscii`、`KeyenceMcAscii`
@@ -43,16 +44,17 @@
    - 需補齊寫入資料本體。
 10. **Beckhoff ADS/TCP**（1）：`BeckhoffAds`
     - 需補齊 ADS Write Request 的資料長度與 payload。
-11. **Modbus ASCII Over TCP**（1）：`ModbusAsciiOverTcp`
-    - 需實作 LRC 與 ASCII 編碼的寫入組包。
 
-### 第三批：EtherNet/IP / CIP 與其他預設 fallback 變體（32 個變體）
-- 現況：全部落入 `build_protocol_frame` 的 `_ =>`（CIP `0x4C`/`0x4D`）分支，包含：
-  - Allen-Bradley / CIP（`AllenBradleyCip`、`AllenBradleyMicroCip`、`AllenBradleySlcNet`、`AllenBradleyPccc`、`AllenBradleyDf1Tcp`、`MelsecCipNet`、`OmronCipNet`）
-  - 其他 Melsec / Siemens / Omron / Keyence 舊協定（`MelsecA1EBinary`、`MelsecA1EAscii`、`MelsecA3CTcp`、`MelsecFxSerialTcp`、`MelsecFxLinksTcp`、`SiemensFetchWrite`、`SiemensPpiTcp`、`OmronHostLinkTcp`、`OmronHostLinkCModeTcp`、`KeyenceDlEn1`、`KeyenceSr2000`）
-  - Fuji / Yaskawa / GE / Vigor / Toyota / Cimon / Turck（`FujiSpbTcp`、`FujiSphNet`、`FujiCsType`、`YaskawaMemobusTcp`、`GeSrtpTcp`、`VigorTcp`、`ToyotaToyoPuc`、`CimonHmiTcp`、`TurckReaderTcp`）
-  - 機器人／CNC／儀表／其他（`RobotFanucNet`、`RobotEfortTcp`、`RobotKukaAvar`、`RobotYaskawaYrc`、`RobotAbbWeb`、`CncFanuc0i`、`InstDlt645Tcp`、`InstDlt698Tcp`、`InstRkcTempTcp`、`InstCjt188Tcp`、`OpenProtocolTcp`、`Simulator`）
-- 建議：在實際需要寫入前，**對未實作真實寫入組包的非模擬變體回傳明確錯誤（而非送出缺值封包）**，再依現場使用的設備型號逐一對照手冊實作與補測。
+### 獨立項目：Modbus ASCII Over TCP（1 個變體）
+- `ModbusAsciiOverTcp`（1）：需實作 LRC 與 ASCII 編碼的寫入組包，並補齊雙向測試。
+
+### 第三批：EtherNet/IP / CIP 與其他預設 fallback 變體（39 個變體，含 `Simulator`）
+- 現況：全部落入 `build_protocol_frame` 的 `_ =>`（CIP `0x4C`/`0x4D`）分支，共 39 個變體（先前文件誤計為 38／32 個），包含：
+  - Allen-Bradley / CIP（7）：`AllenBradleyCip`、`AllenBradleyMicroCip`、`AllenBradleySlcNet`、`AllenBradleyPccc`、`AllenBradleyDf1Tcp`、`MelsecCipNet`、`OmronCipNet`
+  - 其他 Melsec / Siemens / Omron / Keyence 舊協定（11）：`MelsecA1EBinary`、`MelsecA1EAscii`、`MelsecA3CTcp`、`MelsecFxSerialTcp`、`MelsecFxLinksTcp`、`SiemensFetchWrite`、`SiemensPpiTcp`、`OmronHostLinkTcp`、`OmronHostLinkCModeTcp`、`KeyenceDlEn1`、`KeyenceSr2000`
+  - Fuji / Yaskawa / GE / Vigor / Toyota / Cimon / Turck（9）：`FujiSpbTcp`、`FujiSphNet`、`FujiCsType`、`YaskawaMemobusTcp`、`GeSrtpTcp`、`VigorTcp`、`ToyotaToyoPuc`、`CimonHmiTcp`、`TurckReaderTcp`
+  - 機器人／CNC／儀表／其他（12，含 `Simulator`）：`RobotFanucNet`、`RobotEfortTcp`、`RobotKukaAvar`、`RobotYaskawaYrc`、`RobotAbbWeb`、`CncFanuc0i`、`InstDlt645Tcp`、`InstDlt698Tcp`、`InstRkcTempTcp`、`InstCjt188Tcp`、`OpenProtocolTcp`、`Simulator`
+- 建議：在實際需要寫入前，**對未實作真實寫入組包的非模擬變體（38 個，不含 `Simulator`）回傳明確錯誤（而非送出缺值封包）**，再依現場使用的設備型號逐一對照手冊實作與補測。
 
 ## 3. 共同重構原則
 1. 新增 `build_protocol_write_frame(kind, station, address, words, is_bit, payload: &[u8]) -> Result<Vec<u8>, DriverError>`（或改為明確 `Err(UnsupportedWrite)`），避免呼叫端誤用唯讀／只帶長度的 `build_protocol_frame`。
